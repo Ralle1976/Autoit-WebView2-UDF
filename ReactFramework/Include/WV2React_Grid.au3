@@ -152,7 +152,7 @@ Func _WV2React_UpdateGridData($sGridId, $aData)
     If Not IsArray($aData) Then Return SetError(2, 0, False)
 
     ; Spalten vom Grid holen
-    Local $sScript = "var comp = WV2Bridge.components.get('" & $sGridId & "');"
+    Local $sScript = "var comp = WV2Bridge.components.get(" & _WebView2_JsonQuote($sGridId) & ");"
     $sScript &= "comp ? JSON.stringify(comp.columns) : null;"
 
     Local $sColJson = _WebView2_ExecuteScript($__g_oWV2React_WebView, $sScript, 3000)
@@ -165,7 +165,7 @@ Func _WV2React_UpdateGridData($sGridId, $aData)
     Local $sData = __WV2React_Grid_DataToJson($aColumns, $aData)
 
     ; Update senden
-    Local $sCmd = '{"action":"updateComponent","componentId":"' & $sGridId & '","payload":{"data":' & $sData & '}}'
+    Local $sCmd = '{"action":"updateComponent","componentId":' & _WebView2_JsonQuote($sGridId) & ',"payload":{"data":' & $sData & '}}'
     _WV2React_SendCommand($sCmd)
 
     Return True
@@ -183,7 +183,7 @@ EndFunc
 Func _WV2React_GetGridSelection($sGridId)
     If Not $__g_bWV2React_Initialized Then Return SetError(1, 0, -1)
 
-    Local $sScript = "var comp = WV2Bridge.components.get('" & $sGridId & "');"
+    Local $sScript = "var comp = WV2Bridge.components.get(" & _WebView2_JsonQuote($sGridId) & ");"
     $sScript &= "if(comp && comp.selectedRow !== null) {"
     $sScript &= "  JSON.stringify({index: comp.selectedRow, row: comp.data[comp.selectedRow]});"
     $sScript &= "} else { 'null'; }"
@@ -208,11 +208,8 @@ EndFunc
 Func _WV2React_SetGridFilter($sGridId, $sFilter)
     If Not $__g_bWV2React_Initialized Then Return SetError(1, 0, False)
 
-    $sFilter = StringReplace($sFilter, '"', '\"')
-    $sFilter = StringReplace($sFilter, "'", "\'")
-
-    Local $sScript = "var comp = WV2Bridge.components.get('" & $sGridId & "');"
-    $sScript &= "if(comp) { comp.filter('" & $sFilter & "'); true; } else { false; }"
+    Local $sScript = "var comp = WV2Bridge.components.get(" & _WebView2_JsonQuote($sGridId) & ");"
+    $sScript &= "if(comp) { comp.filter(" & _WebView2_JsonQuote($sFilter) & "); true; } else { false; }"
 
     Local $sResult = _WebView2_ExecuteScript($__g_oWV2React_WebView, $sScript, 3000)
     Return ($sResult = "true")
@@ -232,11 +229,13 @@ EndFunc
 Func _WV2React_SortGrid($sGridId, $sColumnKey, $sDirection = "asc")
     If Not $__g_bWV2React_Initialized Then Return SetError(1, 0, False)
 
-    Local $sScript = "var comp = WV2Bridge.components.get('" & $sGridId & "');"
+    If $sDirection <> "asc" And $sDirection <> "desc" Then Return SetError(2, 0, False)
+
+    Local $sScript = "var comp = WV2Bridge.components.get(" & _WebView2_JsonQuote($sGridId) & ");"
     $sScript &= "if(comp) {"
-    $sScript &= "  comp.sortColumn = '" & $sColumnKey & "';"
-    $sScript &= "  comp.sortDir = '" & $sDirection & "';"
-    $sScript &= "  comp.sort('" & $sColumnKey & "');"
+    $sScript &= "  comp.sortColumn = " & _WebView2_JsonQuote($sColumnKey) & ";"
+    $sScript &= "  comp.sortDir = " & _WebView2_JsonQuote($sDirection) & ";"
+    $sScript &= "  comp.sort(" & _WebView2_JsonQuote($sColumnKey) & ");"
     $sScript &= "  true;"
     $sScript &= "} else { false; }"
 
@@ -280,11 +279,9 @@ Func __WV2React_Grid_DataToJson($aColumns, $aData)
                 EndIf
 
                 ; Value
-                $sJson &= '"' & $sKey & '":'
+                $sJson &= _WebView2_JsonQuote($sKey) & ':'
                 If IsString($aData[$i][$j]) Then
-                    Local $sVal = StringReplace($aData[$i][$j], '\', '\\')
-                    $sVal = StringReplace($sVal, '"', '\"')
-                    $sJson &= '"' & $sVal & '"'
+                    $sJson &= _WebView2_JsonQuote($aData[$i][$j])
                 ElseIf IsNumber($aData[$i][$j]) Then
                     $sJson &= $aData[$i][$j]
                 Else

@@ -156,7 +156,7 @@ Func _WV2Chart_Create($sId, $sType, $aLabels, $aDatasets, $aOptions = Default)
 		$sOptionsJson = $aOptions
 	EndIf
 
-	Local $sCmd = '{"action":"createChart","chartId":"' & $sId & '","chartType":"' & $sType & '",' & _
+	Local $sCmd = '{"action":"createChart","chartId":"' & _WebView2_JsonEscape($sId) & '","chartType":"' & _WebView2_JsonEscape($sType) & '",' & _
 				  '"labels":' & $sLabelsJson & ',"datasets":' & $sDatasetsJson & ',"options":' & $sOptionsJson & '}'
 
 	__WV2Chart_SendCommand($sCmd)
@@ -182,7 +182,7 @@ Func _WV2Chart_Update($sId, $aLabels, $aDatasets)
 	Local $sLabelsJson = __WV2Chart_ArrayToJson($aLabels)
 	Local $sDatasetsJson = __WV2Chart_DatasetsToJson($aDatasets)
 
-	Local $sCmd = '{"action":"updateChart","chartId":"' & $sId & '",' & _
+	Local $sCmd = '{"action":"updateChart","chartId":"' & _WebView2_JsonEscape($sId) & '",' & _
 				  '"labels":' & $sLabelsJson & ',"datasets":' & $sDatasetsJson & '}'
 
 	__WV2Chart_SendCommand($sCmd)
@@ -205,8 +205,8 @@ Func _WV2Chart_UpdateDataset($sId, $iDatasetIndex, $aData)
 	If Not IsArray($aData) Then Return SetError(2, 0, False)
 
 	Local $sDataJson = __WV2Chart_ArrayToJson($aData)
-	Local $sCmd = '{"action":"updateDataset","chartId":"' & $sId & '",' & _
-				  '"datasetIndex":' & $iDatasetIndex & ',"data":' & $sDataJson & '}'
+	Local $sCmd = '{"action":"updateDataset","chartId":"' & _WebView2_JsonEscape($sId) & '",' & _
+				  '"datasetIndex":' & Int($iDatasetIndex) & ',"data":' & $sDataJson & '}'
 
 	__WV2Chart_SendCommand($sCmd)
 	Return True
@@ -224,7 +224,7 @@ EndFunc
 Func _WV2Chart_Destroy($sId)
 	If Not $__g_bWV2Chart_Initialized Then Return SetError(1, 0, False)
 
-	Local $sCmd = '{"action":"destroyChart","chartId":"' & $sId & '"}'
+	Local $sCmd = '{"action":"destroyChart","chartId":"' & _WebView2_JsonEscape($sId) & '"}'
 	__WV2Chart_SendCommand($sCmd)
 
 	; Aus lokalem Array entfernen
@@ -303,7 +303,7 @@ EndFunc
 Func _WV2Chart_GetChartData($sId)
 	If Not $__g_bWV2Chart_Initialized Then Return SetError(1, 0, "")
 
-	Local $sScript = "WV2Chart.getChartData('" & $sId & "')"
+	Local $sScript = "WV2Chart.getChartData(" & _WebView2_JsonQuote($sId) & ")"
 	Local $sResult = _WebView2_ExecuteScript($__g_aWV2Chart_WebView, $sScript, 1000)
 	If @error Then Return SetError(2, @error, "")
 
@@ -592,7 +592,7 @@ EndFunc
 ; #INTERNAL_USE_ONLY# ===========================================================================================================
 ; Theme anwenden
 Func __WV2Chart_ApplyTheme()
-	Local $sCmd = '{"action":"setTheme","theme":"' & $__g_sWV2Chart_Theme & '"}'
+	Local $sCmd = '{"action":"setTheme","theme":"' & _WebView2_JsonEscape($__g_sWV2Chart_Theme) & '"}'
 	__WV2Chart_SendCommand($sCmd)
 EndFunc
 
@@ -601,11 +601,8 @@ EndFunc
 Func __WV2Chart_SendCommand($sJson)
 	If Not $__g_bWV2Chart_Initialized Then Return SetError(1, 0, False)
 
-	; Escape fuer JavaScript
-	$sJson = StringReplace($sJson, "\", "\\")
-	$sJson = StringReplace($sJson, "'", "\'")
-
-	Local $sScript = "WV2Chart.handleCommand('" & $sJson & "')"
+	; Quote as double-quoted JS string literal (escapes backslash, quotes, control chars)
+	Local $sScript = "WV2Chart.handleCommand(" & _WebView2_JsonQuote($sJson) & ")"
 	_WebView2_ExecuteScriptAsync($__g_aWV2Chart_WebView, $sScript)
 
 	Return True
@@ -634,7 +631,7 @@ Func __WV2Chart_ArrayToJson($aData)
 	For $i = 0 To UBound($aData) - 1
 		If $i > 0 Then $sJson &= ","
 		If IsString($aData[$i]) Then
-			$sJson &= '"' & StringReplace($aData[$i], '"', '\"') & '"'
+			$sJson &= _WebView2_JsonQuote($aData[$i])
 		ElseIf IsNumber($aData[$i]) Then
 			$sJson &= $aData[$i]
 		Else
@@ -658,7 +655,7 @@ Func __WV2Chart_DatasetsToJson($aDatasets)
 		$sJson &= "{"
 
 		; Label
-		$sJson &= '"label":"' & StringReplace($aDatasets[$i][0], '"', '\"') & '",'
+		$sJson &= '"label":' & _WebView2_JsonQuote($aDatasets[$i][0]) & ','
 
 		; Data
 		If IsArray($aDatasets[$i][1]) Then
@@ -669,7 +666,7 @@ Func __WV2Chart_DatasetsToJson($aDatasets)
 
 		; Optional: Color
 		If UBound($aDatasets, 2) > 2 And $aDatasets[$i][2] <> "" Then
-			$sJson &= ',"backgroundColor":"' & $aDatasets[$i][2] & '"'
+			$sJson &= ',"backgroundColor":' & _WebView2_JsonQuote($aDatasets[$i][2])
 		EndIf
 
 		$sJson &= "}"
