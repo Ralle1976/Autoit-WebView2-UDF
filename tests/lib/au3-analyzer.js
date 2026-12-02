@@ -193,15 +193,19 @@ function analyzeFile(file) {
         }
     }
 
-    // Include directives must resolve relative to the file
+    // Include directives must resolve relative to the file.
+    // Scan the raw lines: mergeContinuations() strips string literals, which would
+    // erase the quoted include path before the pattern ever sees it.
     const dir = path.dirname(file);
     const includeRe = /^\s*#include\s+"([^"]+)"/i;
-    for (const { text, line } of lines) {
-        const m = includeRe.exec(text);
+    for (let idx = 0; idx < noBlockComments.length; idx++) {
+        const m = includeRe.exec(noBlockComments[idx]);
         if (!m) continue;
-        const target = path.resolve(dir, m[1]);
+        // AutoIt include paths use backslashes - normalise so the check also works
+        // on case-sensitive CI runners.
+        const target = path.resolve(dir, m[1].replace(/\\/g, '/'));
         if (!fs.existsSync(target)) {
-            errors.push({ line, message: `#include target not found: ${m[1]}` });
+            errors.push({ line: idx + 1, message: `#include target not found: ${m[1]}` });
         }
     }
 
@@ -220,6 +224,12 @@ function analyzeScriptInterpolation(files) {
     const findings = [];
     // Raw single-quoted JS string built from a variable:
     //   "Foo('" & $value & "')"   or   "Foo('" & $value ...
+    //
+    // Scope note: this rule targets single-quoted JS literals, which is where
+    // the historical injection paths were (a raw value inside '...'). A
+    // double-quoted literal ("Foo(" & $value & ")") is not matched, because in
+    // this code base that form carries an already escaped JSON literal built by
+    // _WebView2_JsonQuote() - flagging it would report the correct code.
     const rawSingleQuoted = /\('['"]?\s*&\s*\$[A-Za-z_][A-Za-z0-9_]*\s*&\s*['"]/;
     for (const file of files) {
         const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);

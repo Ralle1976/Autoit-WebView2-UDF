@@ -37,7 +37,12 @@ any public disclosure.
 Anything that crosses the bridge from the page into AutoIt has to be treated like user input:
 do not pass it to `Run`, `ShellExecute`, SQL statements or file paths without validation.
 
-## Escaping rules (enforced by `node tests/run-tests.js`)
+## Escaping rules
+
+Partially enforced by `node tests/run-tests.js`: the static analyser rejects a raw
+variable interpolated into a single-quoted JS string literal, and the bridge tests
+assert that the escape helpers are present. The rules below are still the
+authoritative contract - a passing test run is not a proof that a bridge call is safe.
 
 ### AutoIt -> JavaScript
 

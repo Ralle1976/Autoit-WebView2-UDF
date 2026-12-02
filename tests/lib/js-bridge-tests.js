@@ -253,6 +253,35 @@ function testHighlightSql() {
     assert(html.includes('&lt;'), 'highlightSQL output must be HTML-escaped');
 }
 
+// The table name is interpolated into a RegExp. HOSTILE_NAME has balanced
+// parentheses, so the old unescaped pattern still compiled and then never
+// matched the HTML-escaped SQL - the assertions above passed against the
+// unfixed code. This name breaks the pattern instead, so the real code path
+// (escape the name for the RegExp, escape it for the label) is exercised.
+function testHighlightSqlRegexMetachars() {
+    const { sandbox, dom } = loadScriptsJs();
+    const nasty = 'tbl(a';
+    sandbox.setSchema([{ n: nasty, t: 'table', cols: [], fk: [], idx: [] }]);
+
+    const sql = dom.document.getElementById('sql');
+    sql.value = 'SELECT * FROM ' + nasty;
+
+    let threw = null;
+    try {
+        sandbox.highlightSQL();
+    } catch (err) {
+        threw = err;
+    }
+    assert(
+        threw === null,
+        'highlightSQL must not throw on regex metacharacters in table names: ' + (threw && threw.message)
+    );
+
+    const html = dom.document.getElementById('highlight').innerHTML;
+    assert(html.includes('<span class="hl-table">'), 'highlightSQL must highlight the table name');
+    assert(html.includes(nasty), 'highlightSQL must render the table name as text');
+}
+
 function testAutocomplete() {
     const { sandbox, dom } = loadScriptsJs();
     sandbox.setSchema(hostileSchema());
@@ -410,6 +439,7 @@ function main() {
     check('renderSchema survives hostile table names', testRenderSchema);
     check('showTableInfo survives hostile column names', testShowTableInfo);
     check('highlightSQL escapes database names', testHighlightSql);
+    check('highlightSQL survives regex metacharacters in table names', testHighlightSqlRegexMetachars);
     check('autocomplete escapes suggestion text', testAutocomplete);
     check('join hint escapes table names', testAutoDetectJoin);
     check('ERD mermaid source is sanitized', testMermaid);
