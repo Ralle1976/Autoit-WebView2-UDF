@@ -93,3 +93,10 @@ as SQL literals by `SQLiteManager`'s import/dump code.
 * `bin/*.dll` and `bin/webview2.nupkg` are prebuilt Microsoft/AutoIt artifacts that ship
   with the UDF. The C source in `src/` is the reference for `WebView2Helper.dll`; rebuild
   it locally if you need a binary that matches the current source.
+* `_WebView2_JsonEscape()` escapes the control characters U+0001 to U+001F. U+0000 is not
+  escaped, because AutoIt's string functions do not handle a NUL needle reliably. A value
+  that can carry a NUL byte must not be passed into a JSON payload.
+* The escape helpers produce a JSON/JS string literal. They do not HTML-escape, so a
+  value that is placed inside an HTML attribute or an HTML `<script>` block must be
+  escaped for that context as well. `_WebView2_ExecuteScript()` runs in the page's
+  script context and is therefore not affected.
