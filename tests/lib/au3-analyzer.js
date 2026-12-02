@@ -20,7 +20,7 @@ const BLOCK_PAIRS = {
     select: 'EndSelect',
     switch: 'EndSwitch',
     with: 'EndWith',
-    do: 'Until',
+    do: 'Loop/Until',
     region: '#EndRegion'
 };
 
@@ -167,6 +167,8 @@ function analyzeFile(file) {
 
         if (/^Do\s*$/i.test(t)) { open('do', line); continue; }
         if (/^Until\b/i.test(t)) { close('do', line); continue; }
+        // Do ... Loop / Do ... Loop Until / Do ... Loop While
+        if (/^Loop\b/i.test(t)) { close('do', line); continue; }
 
         if (/^Func\s+/i.test(t)) { open('func', line); continue; }
         if (/^EndFunc\b/i.test(t)) { close('func', line); continue; }

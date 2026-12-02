@@ -27,7 +27,7 @@ Scans every tracked text file for:
 ### 2. AutoIt static analysis (`lib/au3-analyzer.js`)
 
 * balanced `Func`/`EndFunc`, `If`/`EndIf`, `While`/`WEnd`, `For`/`Next`, `Select`/`EndSelect`,
-  `Switch`/`EndSwitch`, `With`/`EndWith`, `Do`/`Until`, `#Region`/`#EndRegion`
+  `Switch`/`EndSwitch`, `With`/`EndWith`, `Do`/`Loop`/`Until`, `#Region`/`#EndRegion`
   (both `EndIf` and `End If` spellings, single-line `If ... Then ...` handled)
 * duplicate `Func` names inside one file
 * every `#include "..."` target exists (Windows-style `\` paths are normalised, so the
