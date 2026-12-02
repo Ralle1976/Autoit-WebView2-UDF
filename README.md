@@ -147,6 +147,7 @@ WebView2-UDF/
 │   │   ├── WV2React_Core.au3     ; Core with Dual-Mode
 │   │   ├── WV2React_Grid.au3     ; Data Grid component
 │   │   ├── WV2React_Map.au3      ; Leaflet.js maps
+│   │   ├── WV2React_UI.au3       ; UI components
 │   │   └── js/
 │   │       ├── dom/              ; DOM API components
 │   │       └── react/            ; React components
@@ -165,8 +166,7 @@ WebView2-UDF/
 │
 └── Examples/                     ; Basic examples
     ├── Example_NativeWebView2_Basic.au3
-    ├── Example_ExecuteScript.au3
-    └── Example_HTMLString.au3
+    └── Example_RuntimeCheck.au3
 ```
 
 ## Quick Start
@@ -253,7 +253,9 @@ _WebView2_ExecuteScript($aWebView, "showMessage(" & _WebView2_JsonQuote($sUser) 
 JavaScript line separators U+2028/U+2029. Using raw string concatenation instead allows
 script injection into the page (see [SECURITY.md](SECURITY.md)).
 
-### From JavaScript to AutoIt (Polling Pattern)
+### From JavaScript to AutoIt
+
+**Option A: Polling Pattern (recommended for high-frequency values, e.g. 100 ms intervals):**
 
 **JavaScript side:**
 ```javascript
@@ -275,11 +277,13 @@ function getPendingAction() {
 Func _CheckPendingAction()
     Local $sResult = _WebView2_ExecuteScript($aWebView, "getPendingAction()")
     If $sResult <> "null" And $sResult <> "" Then
-        Local $oJSON = Json_Decode($sResult)
-        ; Process action
+        ; Parse or process $sResult
     EndIf
 EndFunc
 ```
+
+**Option B: WebMessage Callback (`window.chrome.webview.postMessage`):**
+See [Examples/Example_NativeWebView2_Basic.au3](Examples/Example_NativeWebView2_Basic.au3) for `_WebView2_SetMessageCallback($aWebView, "_OnWebMessage")`, which receives messages sent from JavaScript via `window.chrome.webview.postMessage("...")` (requires `WebView2Helper.dll` from `bin/`).
 
 ## Troubleshooting
 

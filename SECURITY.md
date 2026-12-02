@@ -15,7 +15,12 @@ Please **do not open a public issue** for a security problem. Report it privatel
 GitHub's "Report a vulnerability" (Security advisory) on
 https://github.com/Ralle1976/Autoit-WebView2-UDF/security/advisories/new
 
-Include: affected file/function, a minimal reproduction, and the impact you expect.
+Include:
+
+- Affected file(s), script(s), or component(s) / function
+- Minimal reproduction steps or proof of concept
+- Expected impact and any suggested remediation
+
 You will get an acknowledgement as soon as possible; please allow time for a fix before
 any public disclosure.
 
