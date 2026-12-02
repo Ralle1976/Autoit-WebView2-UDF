@@ -232,7 +232,7 @@ EndFunc
 Func _UpdateModeDisplay()
     ; Modus-Badge im UI anzeigen (falls vorhanden)
     Local $sModeBadge = ($g_sRenderMode = "dom") ? "DOM" : "React"
-    Local $sScript = "if(typeof updateModeBadge === 'function') { updateModeBadge('" & $sModeBadge & "'); }"
+    Local $sScript = "if(typeof updateModeBadge === 'function') { updateModeBadge(" & _WebView2_JsonQuote($sModeBadge) & "); }"
     _WebView2_ExecuteScript($g_oWebView, $sScript, 100)
 EndFunc
 

@@ -342,44 +342,44 @@ Func _RefreshSchema()
 
         ; Spalten holen
         Local $aCols, $iColRows, $iColCols
-        _SQLite_GetTable2d(-1, "PRAGMA table_info('" & $sTable & "');", $aCols, $iColRows, $iColCols)
+        _SQLite_GetTable2d(-1, "PRAGMA table_info(" & __SQLQuoteIdent($sTable) & ");", $aCols, $iColRows, $iColCols)
 
         Local $sCols = "["
         If Not @error And $iColRows > 0 Then
             For $j = 1 To $iColRows
                 If $j > 1 Then $sCols &= ","
-                $sCols &= '{"n":"' & $aCols[$j][1] & '","t":"' & $aCols[$j][2] & '","pk":' & $aCols[$j][5] & ',"nn":' & $aCols[$j][3] & '}'
+                $sCols &= '{"n":"' & _JSEscape($aCols[$j][1]) & '","t":"' & _JSEscape($aCols[$j][2]) & '","pk":' & $aCols[$j][5] & ',"nn":' & $aCols[$j][3] & '}'
             Next
         EndIf
         $sCols &= "]"
 
         ; Foreign Keys
         Local $aFK, $iFKRows, $iFKCols
-        _SQLite_GetTable2d(-1, "PRAGMA foreign_key_list('" & $sTable & "');", $aFK, $iFKRows, $iFKCols)
+        _SQLite_GetTable2d(-1, "PRAGMA foreign_key_list(" & __SQLQuoteIdent($sTable) & ");", $aFK, $iFKRows, $iFKCols)
 
         Local $sFK = "["
         If Not @error And $iFKRows > 0 Then
             For $j = 1 To $iFKRows
                 If $j > 1 Then $sFK &= ","
-                $sFK &= '{"from":"' & $aFK[$j][3] & '","to":"' & $aFK[$j][2] & '.' & $aFK[$j][4] & '"}'
+                $sFK &= '{"from":"' & _JSEscape($aFK[$j][3]) & '","to":"' & _JSEscape($aFK[$j][2] & '.' & $aFK[$j][4]) & '"}'
             Next
         EndIf
         $sFK &= "]"
 
         ; Indizes
         Local $aIdx, $iIdxRows, $iIdxCols
-        _SQLite_GetTable2d(-1, "PRAGMA index_list('" & $sTable & "');", $aIdx, $iIdxRows, $iIdxCols)
+        _SQLite_GetTable2d(-1, "PRAGMA index_list(" & __SQLQuoteIdent($sTable) & ");", $aIdx, $iIdxRows, $iIdxCols)
 
         Local $sIdx = "["
         If Not @error And $iIdxRows > 0 Then
             For $j = 1 To $iIdxRows
                 If $j > 1 Then $sIdx &= ","
-                $sIdx &= '{"n":"' & $aIdx[$j][1] & '","u":' & $aIdx[$j][2] & '}'
+                $sIdx &= '{"n":"' & _JSEscape($aIdx[$j][1]) & '","u":' & $aIdx[$j][2] & '}'
             Next
         EndIf
         $sIdx &= "]"
 
-        $sJSON &= '{"n":"' & $sTable & '","t":"' & $sType & '","cols":' & $sCols & ',"fk":' & $sFK & ',"idx":' & $sIdx & '}'
+        $sJSON &= '{"n":"' & _JSEscape($sTable) & '","t":"' & _JSEscape($sType) & '","cols":' & $sCols & ',"fk":' & $sFK & ',"idx":' & $sIdx & '}'
     Next
     $sJSON &= "]"
 
@@ -455,28 +455,31 @@ Func _LoadMoreResults()
 EndFunc
 
 Func _ShowMessage($sMsg)
-    _UpdateJS("setMsg", '"' & _JSEscape($sMsg) & '"')
+    _UpdateJS("setMsg", _WebView2_JsonQuote($sMsg))
 EndFunc
 
 Func _ShowError($sMsg)
-    _UpdateJS("setErr", '"' & _JSEscape($sMsg) & '"')
+    _UpdateJS("setErr", _WebView2_JsonQuote($sMsg))
 EndFunc
 
 Func _UpdateJS($sFunc, $sArg)
     If Not IsArray($aWebView) Then Return
+    ; Only allow plain identifier calls - never script fragments from callers
+    If Not StringRegExp($sFunc, '^[A-Za-z_][A-Za-z0-9_]*$') Then Return SetError(1, 0, False)
     If $sArg = "" Then
         _WebView2_ExecuteScriptAsync($aWebView, $sFunc & "();")
     Else
         _WebView2_ExecuteScriptAsync($aWebView, $sFunc & "(" & $sArg & ");")
-    EndIf
+    End If
 EndFunc
 
 Func _JSEscape($s)
-    $s = StringReplace($s, "\", "\\")
-    $s = StringReplace($s, '"', '\"')
-    $s = StringReplace($s, @CR, "")
-    $s = StringReplace($s, @LF, "\n")
-    Return $s
+    Return _WebView2_JsonEscape($s)
+EndFunc
+
+; Quote an SQL identifier (double quotes, embedded quotes doubled)
+Func __SQLQuoteIdent($sIdent)
+    Return '"' & StringReplace($sIdent, '"', '""') & '"'
 EndFunc
 
 ; ============================================================
@@ -596,10 +599,10 @@ Func _ImportCSV($sContent)
     If @error Then Return
 
     ; CREATE TABLE
-    Local $sCreate = "CREATE TABLE IF NOT EXISTS " & $sTable & " ("
+    Local $sCreate = "CREATE TABLE IF NOT EXISTS " & __SQLQuoteIdent($sTable) & " ("
     For $i = 0 To UBound($aCols) - 1
         If $i > 0 Then $sCreate &= ", "
-        $sCreate &= '"' & StringStripWS($aCols[$i], 3) & '" TEXT'
+        $sCreate &= __SQLQuoteIdent(StringStripWS($aCols[$i], 3)) & " TEXT"
     Next
     $sCreate &= ");"
 
@@ -617,7 +620,7 @@ Func _ImportCSV($sContent)
         Local $aVals = StringSplit($aLines[$i], ";", 2)
         If UBound($aVals) = 0 Then $aVals = StringSplit($aLines[$i], ",", 2)
 
-        Local $sInsert = "INSERT INTO " & $sTable & " VALUES ("
+        Local $sInsert = "INSERT INTO " & __SQLQuoteIdent($sTable) & " VALUES ("
         For $j = 0 To UBound($aVals) - 1
             If $j > 0 Then $sInsert &= ", "
             $sInsert &= "'" & StringReplace(StringStripWS($aVals[$j], 3), "'", "''") & "'"
@@ -668,10 +671,10 @@ Func _DoDump()
 
         ; INSERT Statements
         Local $aData, $iDataRows, $iDataCols
-        _SQLite_GetTable2d(-1, "SELECT * FROM """ & $sTable & """;", $aData, $iDataRows, $iDataCols)
+        _SQLite_GetTable2d(-1, "SELECT * FROM " & __SQLQuoteIdent($sTable) & ";", $aData, $iDataRows, $iDataCols)
 
         For $j = 1 To $iDataRows
-            $sDump &= "INSERT INTO """ & $sTable & """ VALUES ("
+            $sDump &= "INSERT INTO " & __SQLQuoteIdent($sTable) & " VALUES ("
             For $k = 0 To $iDataCols - 1
                 If $k > 0 Then $sDump &= ", "
                 If $aData[$j][$k] = "" Then
@@ -928,15 +931,21 @@ Func _BuildJS()
         'function setSchema(a){schema=a||[];renderSchema();updateAutocomplete()}' & _
         'function renderSchema(){var e=document.getElementById("schema"),f=document.getElementById("schemaSearch").value.toLowerCase();' & _
         'if(!schema.length){e.innerHTML="<div class=empty>Keine Tabellen</div>";return}' & _
-        'var h="";schema.forEach(function(t){if(f&&t.n.toLowerCase().indexOf(f)<0)return;' & _
-        'h+="<div class=table-item><div class=table-header onclick=toggleTable(this) data-name=\""+t.n+"\">";' & _
-        'h+="<span class=\"table-icon "+(t.t==="table"?"t":"v")+"\">"+(t.t==="table"?"T":"V")+"</span>";' & _
-        'h+="<span class=table-name>"+t.n+"</span>";' & _
-        'h+="<div class=table-actions><button onclick=\"event.stopPropagation();selectTable(" & $Q & "+" & $Q & "+t.n+" & $Q & "+" & $Q & ")\">SELECT</button>";' & _
-        'h+="<button onclick=\"event.stopPropagation();showTableInfo(" & $Q & "+" & $Q & "+t.n+" & $Q & "+" & $Q & ")\">Info</button></div></div>";' & _
-        'h+="<div class=table-cols id=\"cols_"+t.n+"\">";' & _
-        't.cols.forEach(function(c){h+="<div class=col-item onclick=\"insertColumn(" & $Q & "+" & $Q & "+c.n+" & $Q & "+" & $Q & ")\">"+(c.pk?"<span class=col-pk>PK</span>":"")+"<span>"+c.n+"</span><span class=col-type>"+c.t+"</span></div>"});' & _
-        'h+="</div></div>"});e.innerHTML=h}' & _
+        'e.innerHTML="";schema.forEach(function(t){if(f&&t.n.toLowerCase().indexOf(f)<0)return;' & _
+        'var item=document.createElement("div");item.className="table-item";' & _
+        'var hd=document.createElement("div");hd.className="table-header";hd.dataset.name=t.n;hd.onclick=function(){toggleTable(hd)};' & _
+        'var ic=document.createElement("span");ic.className="table-icon "+(t.t==="table"?"t":"v");ic.textContent=(t.t==="table"?"T":"V");hd.appendChild(ic);' & _
+        'var nm=document.createElement("span");nm.className="table-name";nm.textContent=t.n;hd.appendChild(nm);' & _
+        'var ac=document.createElement("div");ac.className="table-actions";' & _
+        'var b1=document.createElement("button");b1.textContent="SELECT";b1.onclick=function(ev){ev.stopPropagation();selectTable(t.n)};ac.appendChild(b1);' & _
+        'var b2=document.createElement("button");b2.textContent="Info";b2.onclick=function(ev){ev.stopPropagation();showTableInfo(t.n)};ac.appendChild(b2);' & _
+        'hd.appendChild(ac);item.appendChild(hd);' & _
+        'var cs=document.createElement("div");cs.className="table-cols";cs.id="cols_"+t.n;' & _
+        't.cols.forEach(function(c){var ci=document.createElement("div");ci.className="col-item";ci.onclick=function(){insertColumn(c.n)};' & _
+        'if(c.pk){var pk=document.createElement("span");pk.className="col-pk";pk.textContent="PK";ci.appendChild(pk)}' & _
+        'var cn=document.createElement("span");cn.textContent=c.n;ci.appendChild(cn);' & _
+        'var ct=document.createElement("span");ct.className="col-type";ct.textContent=c.t;ci.appendChild(ct);cs.appendChild(ci)});' & _
+        'item.appendChild(cs);e.appendChild(item)})}' & _
         'function filterSchema(){renderSchema()}' & _
         'function toggleTable(el){var cols=document.getElementById("cols_"+el.dataset.name);' & _
         'document.querySelectorAll(".table-cols").forEach(function(c){if(c!==cols)c.classList.remove("open")});' & _
@@ -944,11 +953,20 @@ Func _BuildJS()
         'cols.classList.toggle("open");el.classList.toggle("active")}' & _
         'function selectTable(n){document.getElementById("sql").value="SELECT * FROM "+n+" LIMIT 100;";onSQLInput()}' & _
         'function insertColumn(n){var ta=document.getElementById("sql"),p=ta.selectionStart;var v=ta.value;ta.value=v.slice(0,p)+n+v.slice(p);ta.selectionStart=ta.selectionEnd=p+n.length;ta.focus();onSQLInput()}' & _
+        'function ipRow(parent,label,value,cls){var r=document.createElement("div");r.className="ip-row";' & _
+        'var a=document.createElement("span");a.textContent=label;r.appendChild(a);' & _
+        'var b=document.createElement("span");if(cls)b.className=cls;b.textContent=value;r.appendChild(b);parent.appendChild(r)}' & _
         'function showTableInfo(n){var t=schema.find(function(x){return x.n===n});if(!t)return;' & _
-        'var h="<div class=ip-section><h4>Spalten</h4>";t.cols.forEach(function(c){h+="<div class=ip-row><span>"+c.n+(c.pk?" <span class=col-pk>PK</span>":"")+(c.nn?" NOT NULL":"")+"</span><span class=col-type>"+c.t+"</span></div>"});h+="</div>";' & _
-        'if(t.fk.length){h+="<div class=ip-section><h4>Foreign Keys</h4>";t.fk.forEach(function(f){h+="<div class=ip-row><span>"+f.from+"</span><span class=col-fk>"+f.to+"</span></div>"});h+="</div>"}' & _
-        'if(t.idx.length){h+="<div class=ip-section><h4>Indizes</h4>";t.idx.forEach(function(i){h+="<div class=ip-row><span>"+i.n+"</span><span>"+(i.u?"UNIQUE":"")+"</span></div>"});h+="</div>"}' & _
-        'document.getElementById("ipTitle").textContent=n;document.getElementById("ipContent").innerHTML=h;' & _
+        'var box=document.getElementById("ipContent");box.innerHTML="";' & _
+        'var s1=document.createElement("div");s1.className="ip-section";var h1=document.createElement("h4");h1.textContent="Spalten";s1.appendChild(h1);' & _
+        't.cols.forEach(function(c){var r=document.createElement("div");r.className="ip-row";var a=document.createElement("span");a.textContent=c.n+(c.nn?" NOT NULL":"");' & _
+        'if(c.pk){a.appendChild(document.createTextNode(" "));var pk=document.createElement("span");pk.className="col-pk";pk.textContent="PK";a.appendChild(pk)}' & _
+        'r.appendChild(a);var b=document.createElement("span");b.className="col-type";b.textContent=c.t;r.appendChild(b);s1.appendChild(r)});box.appendChild(s1);' & _
+        'if(t.fk.length){var s2=document.createElement("div");s2.className="ip-section";var h2=document.createElement("h4");h2.textContent="Foreign Keys";s2.appendChild(h2);' & _
+        't.fk.forEach(function(f){ipRow(s2,f.from,f.to,"col-fk")});box.appendChild(s2)}' & _
+        'if(t.idx.length){var s3=document.createElement("div");s3.className="ip-section";var h3=document.createElement("h4");h3.textContent="Indizes";s3.appendChild(h3);' & _
+        't.idx.forEach(function(i){ipRow(s3,i.n,(i.u?"UNIQUE":""),"")});box.appendChild(s3)}' & _
+        'document.getElementById("ipTitle").textContent=n;' & _
         'document.querySelector(".layout").classList.add("info-open")}' & _
         'function closeInfoPanel(){document.querySelector(".layout").classList.remove("info-open")}' & _
         'function onSQLInput(){highlightSQL();updateLineNumbers();checkAutocomplete()}' & _
@@ -958,7 +976,7 @@ Func _BuildJS()
         'h=h.replace(/\b(\d+\.?\d*)\b/g,"<span class=hl-number>$1</span>");' & _
         'var kwRe=new RegExp("\\\\b("+KEYWORDS.join("|")+")\\\\b","gi");h=h.replace(kwRe,"<span class=hl-keyword>$1</span>");' & _
         'var fnRe=new RegExp("\\\\b("+FUNCTIONS.join("|")+")\\\\s*\\\\(","gi");h=h.replace(fnRe,"<span class=hl-function>$1</span>(");' & _
-        'schema.forEach(function(t){var re=new RegExp("\\\\b"+t.n+"\\\\b","gi");h=h.replace(re,"<span class=hl-table>"+t.n+"</span>")});' & _
+        'schema.forEach(function(t){var s=String(t.n).replace(/[.*+?^${}()|[\]\\]/g,"\\$&");var re=new RegExp("\\\\b"+s+"\\\\b","gi");var lb="<span class=hl-table>"+esc(t.n)+"</span>";h=h.replace(re,function(){return lb})});' & _
         'document.getElementById("highlight").innerHTML=h}' & _
         'function updateLineNumbers(){var sql=document.getElementById("sql").value;var lines=sql.split("\n").length;var nums="";for(var i=1;i<=lines;i++)nums+=i+"\n";document.getElementById("lineNumbers").textContent=nums}' & _
         'function syncScroll(){var ta=document.getElementById("sql");document.getElementById("highlight").scrollTop=ta.scrollTop;document.getElementById("highlight").scrollLeft=ta.scrollLeft;document.getElementById("lineNumbers").scrollTop=ta.scrollTop}' & _
@@ -972,7 +990,7 @@ Func _BuildJS()
         'if(acItems.length===0||acItems.length===1&&acItems[0].n.toUpperCase()===word){hideAC();return}' & _
         'acIndex=0;showAC()}' & _
         'function showAC(){var ac=document.getElementById("autocomplete"),h="";acItems.slice(0,10).forEach(function(it,i){' & _
-        'h+="<div class=\"ac-item"+(i===acIndex?" selected":"")+"\" onclick=\"selectAC("+i+")\"><span class=\"ac-icon "+it.t+"\">"+it.t.toUpperCase()+"</span><span class=ac-text>"+it.n+"</span><span class=ac-hint>"+it.h+"</span></div>"});' & _
+        'h+="<div class=\"ac-item"+(i===acIndex?" selected":"")+"\" onclick=\"selectAC("+i+")\"><span class=\"ac-icon "+esc(it.t)+"\">"+esc(String(it.t).toUpperCase())+"</span><span class=ac-text>"+esc(it.n)+"</span><span class=ac-hint>"+esc(it.h)+"</span></div>"});' & _
         'ac.innerHTML=h;ac.style.display="block"}' & _
         'function hideAC(){document.getElementById("autocomplete").style.display="none";acIndex=-1}' & _
         'function selectAC(i){var it=acItems[i];if(!it)return;' & _
@@ -989,10 +1007,10 @@ Func _BuildJS()
         'function setResults(d){D=d;var e=document.getElementById("output");var h="<table><tr>";' & _
         'for(var i=0;i<d.c.length;i++)h+="<th>"+esc(d.c[i])+"</th>";h+="</tr>";' & _
         'for(var i=0;i<d.r.length;i++){h+="<tr>";for(var j=0;j<d.r[i].length;j++){var v=d.r[i][j];h+=v===""?"<td class=null>NULL</td>":"<td>"+esc(v)+"</td>"}h+="</tr>"}' & _
-        'e.innerHTML=h+"</table><div class=result-stats>"+d.n+" Zeilen in "+d.t+" ms</div>"}' & _
+        'e.innerHTML=h+"</table><div class=result-stats>"+esc(d.n)+" Zeilen in "+esc(d.t)+" ms</div>"}' & _
         'function setMsg(m){D=null;document.getElementById("output").innerHTML="<div class=msg>"+esc(m)+"</div>"}' & _
         'function setErr(m){D=null;document.getElementById("output").innerHTML="<div class=err>"+esc(m)+"</div>"}' & _
-        'function esc(s){if(s==null)return"";return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}' & _
+        'function esc(s){if(s==null)return"";return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/''/g,"&#39;")}' & _
         'function formatSQL(){var ta=document.getElementById("sql"),sql=ta.value;' & _
         'sql=sql.replace(/\s+/g," ").trim();' & _
         'var kws=["SELECT","FROM","WHERE","AND","OR","ORDER BY","GROUP BY","HAVING","LIMIT","OFFSET","JOIN","LEFT JOIN","RIGHT JOIN","INNER JOIN","ON","SET","VALUES","INTO"];' & _
@@ -1004,12 +1022,12 @@ Func _BuildJS()
         'function closeWizard(){document.getElementById("wizardModal").classList.remove("open")}' & _
         'var wizardType="select";' & _
         'function renderWizard(){var h="<div class=wizard-tabs>";' & _
-        '["select","join","insert","update","delete"].forEach(function(t){h+="<div class=\"wizard-tab"+(t===wizardType?" active":"")+"\" onclick=\"setWizardType(" & $Q & "+" & $Q & "+t+" & $Q & "+" & $Q & ")\">"+t.toUpperCase()+"</div>"});' & _
+        '["select","join","insert","update","delete"].forEach(function(t){h+="<div class=\"wizard-tab"+(t===wizardType?" active":"")+"\" data-wt=\""+t+"\" onclick=\"setWizardType(this.dataset.wt)\">"+t.toUpperCase()+"</div>"});' & _
         'h+="</div><div id=wizardForm></div><div class=wizard-section><label>Vorschau</label><div class=wizard-preview id=wizardPreview></div></div>";' & _
         'document.getElementById("wizardBody").innerHTML=h;renderWizardForm()}' & _
         'function setWizardType(t){wizardType=t;renderWizard()}' & _
         'function renderWizardForm(){var f=document.getElementById("wizardForm"),tbOpts="<option value=\"\">Tabelle waehlen...</option>";' & _
-        'schema.filter(function(t){return t.t==="table"}).forEach(function(t){tbOpts+="<option value=\""+t.n+"\">"+t.n+"</option>"});' & _
+        'schema.filter(function(t){return t.t==="table"}).forEach(function(t){tbOpts+="<option value=\""+esc(t.n)+"\">"+esc(t.n)+"</option>"});' & _
         'var h="";' & _
         'if(wizardType==="select"){h="<div class=wizard-row><div class=wizard-section><label>Tabelle</label><select id=wTable onchange=updateWizardPreview()>"+tbOpts+"</select></div><div class=wizard-section><label>Spalten (* fuer alle)</label><input id=wCols value=* oninput=updateWizardPreview()></div></div><div class=wizard-row><div class=wizard-section><label>WHERE</label><input id=wWhere oninput=updateWizardPreview()></div><div class=wizard-section><label>ORDER BY</label><input id=wOrder oninput=updateWizardPreview()></div></div><div class=wizard-row><div class=wizard-section><label>LIMIT</label><input id=wLimit type=number value=100 oninput=updateWizardPreview()></div><div class=wizard-section><label>OFFSET</label><input id=wOffset type=number value=0 oninput=updateWizardPreview()></div></div>"}' & _
         'else if(wizardType==="join"){h="<div class=wizard-row><div class=wizard-section><label>Tabelle 1</label><select id=wTable1 onchange=autoDetectJoin()>"+tbOpts+"</select></div><div class=wizard-section><label>Tabelle 2</label><select id=wTable2 onchange=autoDetectJoin()>"+tbOpts+"</select></div></div><div id=joinHint style=padding:8px></div><div class=wizard-row><div class=wizard-section><label>JOIN Typ</label><select id=wJoinType onchange=updateWizardPreview()><option>INNER JOIN</option><option>LEFT JOIN</option><option>RIGHT JOIN</option></select></div><div class=wizard-section><label>ON</label><input id=wJoinOn oninput=updateWizardPreview()></div></div><div class=wizard-section><label>Spalten</label><input id=wJoinCols value=* oninput=updateWizardPreview()></div>"}' & _
@@ -1059,7 +1077,7 @@ Func _BuildJS()
         '{n:"CASE expression",sql:"SELECT name, CASE WHEN status = 1 THEN ' & $Q & 'Active' & $Q & ' ELSE ' & $Q & 'Inactive' & $Q & ' END AS status_text FROM table_name;"},' & _
         '{n:"Date functions",sql:"SELECT DATE(' & $Q & 'now' & $Q & '), TIME(' & $Q & 'now' & $Q & '), DATETIME(' & $Q & 'now' & $Q & ', ' & $Q & '-1 day' & $Q & ');"}' & _
         '];var h="<div class=templates-grid>";' & _
-        'tpls.forEach(function(t,i){h+="<div class=template-item onclick=\"useTemplate("+i+")\"><div class=template-name>"+t.n+"</div><div class=template-sql>"+esc(t.sql)+"</div></div>"});' & _
+        'tpls.forEach(function(t,i){h+="<div class=template-item onclick=\"useTemplate("+i+")\"><div class=template-name>"+esc(t.n)+"</div><div class=template-sql>"+esc(t.sql)+"</div></div>"});' & _
         'h+="</div>";document.getElementById("output").innerHTML=h;window._tpls=tpls}' & _
         'function useTemplate(i){document.getElementById("sql").value=window._tpls[i].sql;onSQLInput()}' & _
         'var THEMES={dark:{bg:"#0d1117",bg2:"#161b22",bg3:"#21262d",border:"#30363d",text:"#c9d1d9",text2:"#8b949e",accent:"#58a6ff"},' & _
@@ -1100,7 +1118,7 @@ Func _BuildJS()
         'function autoDetectJoin(){var t1=gv("wTable1"),t2=gv("wTable2");if(!t1||!t2){document.getElementById("joinHint").innerHTML="";return}' & _
         'var order=getTableOrder(t1,t2);' & _
         'document.getElementById("wJoinOn").value=order.on;' & _
-        'var hint="<b>Empfohlene Reihenfolge:</b> "+order.main+" → "+order.join+" "+order.hint;' & _
-        'if(order.on){hint+="<br><b>Auto-erkannte Bedingung:</b> "+order.on}' & _
+        'var hint="<b>Empfohlene Reihenfolge:</b> "+esc(order.main)+" → "+esc(order.join)+" "+esc(order.hint);' & _
+        'if(order.on){hint+="<br><b>Auto-erkannte Bedingung:</b> "+esc(order.on)}' & _
         'document.getElementById("joinHint").innerHTML=hint;updateWizardPreview()}'
 EndFunc

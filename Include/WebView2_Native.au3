@@ -46,6 +46,8 @@
 ; _WebView2_GetZoomFactor
 ; _WebView2_OpenDevTools
 ; _WebView2_PostMessage
+; _WebView2_JsonEscape
+; _WebView2_JsonQuote
 ; _WebView2_SetBounds
 ; _WebView2_Close
 ; _WebView2_IsRuntimeInstalled
@@ -999,6 +1001,59 @@ Func _WebView2_SetVisibleInternal($pController, $bVisible)
     EndIf
 
     Return True
+EndFunc
+
+; ===============================================================================================================================
+; Script-Literal Helpers
+; ===============================================================================================================================
+
+; #FUNCTION# ====================================================================================================================
+; Name ..........: _WebView2_JsonEscape
+; Description ...: Escapes a string for use inside a JSON or JavaScript string literal
+; Syntax ........: _WebView2_JsonEscape($sValue)
+; Parameters ....: $sValue - Raw text
+; Return values .: Escaped text without surrounding quotes
+; Author ........: Ralle1976
+; Remarks .......: Escapes backslash, double quote, control characters and the
+;                  JavaScript line separators U+2028/U+2029. Always use this helper
+;                  when dynamic data is passed into a script string or JSON payload;
+;                  interpolating raw values allows script/JSON injection.
+; ===============================================================================================================================
+Func _WebView2_JsonEscape($sValue)
+    Local $s = String($sValue)
+
+    $s = StringReplace($s, "\", "\\", 0, 1)
+    $s = StringReplace($s, '"', '\"', 0, 1)
+    $s = StringReplace($s, Chr(8), "\b", 0, 1)
+    $s = StringReplace($s, Chr(9), "\t", 0, 1)
+    $s = StringReplace($s, Chr(10), "\n", 0, 1)
+    $s = StringReplace($s, Chr(12), "\f", 0, 1)
+    $s = StringReplace($s, Chr(13), "\r", 0, 1)
+    $s = StringReplace($s, ChrW(0x2028), "\u2028", 0, 1)
+    $s = StringReplace($s, ChrW(0x2029), "\u2029", 0, 1)
+
+    ; Leftover control characters (0x01-0x1F) must not appear verbatim in JSON
+    For $i = 1 To 31
+        Local $sCtrl = Chr($i)
+        If StringInStr($s, $sCtrl) Then
+            $s = StringReplace($s, $sCtrl, "\u" & Hex($i, 4), 0, 1)
+        EndIf
+    Next
+
+    Return $s
+EndFunc
+
+; #FUNCTION# ====================================================================================================================
+; Name ..........: _WebView2_JsonQuote
+; Description ...: Escapes a string and wraps it in double quotes (JSON string literal)
+; Syntax ........: _WebView2_JsonQuote($sValue)
+; Parameters ....: $sValue - Raw text
+; Return values .: Quoted and escaped JSON/JavaScript string literal
+; Author ........: Ralle1976
+; Example .......: _WebView2_ExecuteScript($pWV, "console.log(" & _WebView2_JsonQuote($sText) & ")")
+; ===============================================================================================================================
+Func _WebView2_JsonQuote($sValue)
+    Return '"' & _WebView2_JsonEscape($sValue) & '"'
 EndFunc
 
 ; ===============================================================================================================================
