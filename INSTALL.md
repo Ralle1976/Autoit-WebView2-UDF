@@ -45,7 +45,7 @@ EndIf
 
 ### Step 2: Copy UDF Files
 
-Copy the Include folder to your project:
+Copy the `Include/` and `bin/` folders to your project:
 
 ```
 Include/
@@ -53,8 +53,12 @@ Include/
     WebView2_Runtime.au3      ; Runtime detection/installation
     WebView2_Callbacks.au3    ; COM callback handlers
     WebView2_COM.au3          ; COM interface definitions
+
+bin/
+    WebView2Helper.dll        ; Helper DLL (default)
     WebView2Helper_x64.dll    ; Helper DLL (64-bit)
     WebView2Helper_x86.dll    ; Helper DLL (32-bit)
+    WebView2Loader.dll        ; Microsoft loader (default)
     WebView2Loader_x64.dll    ; Microsoft loader (64-bit)
     WebView2Loader_x86.dll    ; Microsoft loader (32-bit)
 ```
@@ -117,9 +121,9 @@ Or download manually from Microsoft: https://developer.microsoft.com/microsoft-e
 **Symptom:** Error 1 when calling `_WebView2_Create()`
 
 **Solution:**
-- Verify WebView2Loader_x64.dll or WebView2Loader_x86.dll exists in Include folder
+- Verify WebView2Loader_x64.dll or WebView2Loader_x86.dll exists in `bin/` or your script directory
 - Check that the architecture matches your AutoIt version (x86 or x64)
-- Copy the correct DLL to your script directory or Include folder
+- Copy the correct DLL to your script directory or `bin/` folder
 
 ### Controller creation timeout
 
