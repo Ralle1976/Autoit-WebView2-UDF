@@ -970,8 +970,16 @@ Func _WebView2_SetBoundsInternal($pController, $iLeft, $iTop, $iWidth, $iHeight)
     DllStructSetData($tRect, "right", $iLeft + $iWidth)
     DllStructSetData($tRect, "bottom", $iTop + $iHeight)
 
-    ; Call put_Bounds(rect) - on x64 pass struct pointer
-    Local $aResult = DllCallAddress("long", $pPutBounds, "ptr", $pController, "struct*", $tRect)
+    ; Call put_Bounds(rect) - the RECT is passed by value:
+    ; x64 expects a pointer to it, x86 expects the four LONGs pushed individually
+    Local $aResult
+    If @AutoItX64 Then
+        $aResult = DllCallAddress("long", $pPutBounds, "ptr", $pController, "struct*", $tRect)
+    Else
+        $aResult = DllCallAddress("long", $pPutBounds, "ptr", $pController, _
+            "long", DllStructGetData($tRect, "left"), "long", DllStructGetData($tRect, "top"), _
+            "long", DllStructGetData($tRect, "right"), "long", DllStructGetData($tRect, "bottom"))
+    EndIf
 
     If @error Or $aResult[0] <> $WV2_S_OK Then
         Return SetError(2, $aResult[0], False)
