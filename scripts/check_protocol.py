@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""Protocol consistency check between WebView2Helper.c, the AutoIt UDF and the WebView2 SDK.
+
+WebView2.h from the SDK package in bin/webview2.nupkg is the reference. The check fails on:
+- vtable indices in the UDF or the helper DLL source that differ from the header
+- window message IDs that differ between WebView2Helper.c and the UDF
+- DllCall signatures that differ from the exported helper functions
+- by-value struct arguments marshalled as a pointer (valid on x64, corrupts the stack on x86)
+- helper DLLs in bin/ whose architecture or exports differ from WebView2Helper.def
+"""
+
+from __future__ import annotations
+
+import re
+import struct
+import sys
+from pathlib import Path
+
+from webview2_sdk import REPO_ROOT, header_slots, load_sdk, owns_slot, passes_by_value, split_top_level
+
+HELPER_C = REPO_ROOT / "src" / "WebView2Helper.c"
+HELPER_DEF = REPO_ROOT / "src" / "WebView2Helper.def"
+HELPER_DLLS = [REPO_ROOT / "bin" / f"WebView2Helper{suffix}.dll" for suffix in ("", "_x86", "_x64")]
+UDF_FILES = sorted((REPO_ROOT / "Include").glob("WebView2_*.au3"))
+
+# Every COM interface starts with these three slots
+IUNKNOWN_SLOTS = 3
+PE_MACHINES = {0x14C: "x86", 0x8664: "x64"}
+RETURN_TYPES = {"void": {"none"}, "BOOL": {"bool"}, "LPCWSTR": {"wstr"}, "void*": {"ptr"}}
+PARAM_TYPES = {"HWND": {"hwnd", "ptr"}}
+
+UDF_FUNC_RX = re.compile(r"^\s*Func\s+\w+\(", re.M)
+UDF_SLOTS_RX = re.compile(r'(\$\w+)\s*=\s*DllStructCreate\("ptr\[(\d+)\]"')
+UDF_ACCESS_RX = re.compile(r"DllStructGetData\(\s*(\$\w+)\s*,\s*1\s*,\s*(\d+)\s*\)")
+UDF_CLAIM_RX = re.compile(r"(\w+) is at index (\d+)")
+C_ACCESS_RX = re.compile(r"\)\[(\d+)\]\)\(")
+C_COMMENT_RX = re.compile(r"/\*.*?\*/", re.S)
+C_CLAIM_RX = re.compile(r"(\w+) is at VTable index (\d+)")
+EXPORT_RX = re.compile(r"__declspec\(dllexport\)\s*(\w+\*?)\s+__stdcall\s+(\w+)\s*\(([^)]*)\)\s*\{")
+DLLCALL_RX = re.compile(r"DllCall\(\$__g_hWV2_HelperDll")
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def rel(path: Path) -> str:
+    return path.relative_to(REPO_ROOT).as_posix()
+
+
+def line_of(text: str, pos: int) -> int:
+    return text.count("\n", 0, pos) + 1
+
+
+def between_parens(text: str, open_index: int) -> str:
+    """Content of the parenthesized group that starts at open_index."""
+    depth = 0
+    for position in range(open_index, len(text)):
+        if text[position] == "(":
+            depth += 1
+        elif text[position] == ")":
+            depth -= 1
+            if depth == 0:
+                return text[open_index + 1:position]
+    raise ValueError(f"unbalanced parentheses at offset {open_index}")
+
+
+def check_udf_vtables(interfaces: dict, sdk_structs: set[str], findings: list[str]) -> int:
+    """Each vtable element the UDF reads must agree with the '<method> is at index <n>' comment above it."""
+    checked = 0
+    for path in UDF_FILES:
+        text = read(path)
+        functions = list(UDF_FUNC_RX.finditer(text))
+        for number, function in enumerate(functions):
+            end = functions[number + 1].start() if number + 1 < len(functions) else len(text)
+            body = text[function.start():end]
+            slot_counts = {var: int(count) for var, count in UDF_SLOTS_RX.findall(body)}
+            accesses = [m for m in UDF_ACCESS_RX.finditer(body) if m.group(1) in slot_counts]
+            claims = UDF_CLAIM_RX.findall(body)
+            if len(accesses) != len(claims):
+                findings.append(
+                    f"{rel(path)}:{line_of(text, function.start())}: {len(accesses)} vtable access(es) "
+                    f"but {len(claims)} '<method> is at index <n>' comment(s)"
+                )
+            for access, (method, index) in zip(accesses, claims):
+                checked += 1
+                where = f"{rel(path)}:{line_of(text, function.start() + access.start())}"
+                var, element = access.group(1), int(access.group(2))
+                index, slots = int(index), slot_counts[var]
+                entries = [methods[index] for methods in interfaces.values()
+                           if len(methods) == slots and index < len(methods) and methods[index][0] == method]
+                if element != index + 1:
+                    findings.append(f"{where}: reads element {element} of {var} but {method} is declared at index {index}")
+                elif not entries:
+                    findings.append(
+                        f"{where}: {method} at index {index} does not fit a vtable of {slots} slots; "
+                        f"WebView2.h declares it at {header_slots(interfaces, method)}"
+                    )
+                elif "@AutoItX64" not in body:
+                    by_value = [t for t in entries[0][1] if passes_by_value(t, sdk_structs)]
+                    if by_value:
+                        findings.append(
+                            f"{where}: {method} takes {', '.join(by_value)} by value; "
+                            "push the members individually on x86 (branch on @AutoItX64)"
+                        )
+    return checked
+
+
+def check_helper_vtables(interfaces: dict, c_text: str, findings: list[str]) -> int:
+    """Raw vtable calls in the helper need a truthful '<method> is at VTable index <n>' comment right above."""
+    checked = 0
+    accesses = list(C_ACCESS_RX.finditer(c_text))
+    for number, access in enumerate(accesses):
+        slot = int(access.group(1))
+        if slot < IUNKNOWN_SLOTS:
+            continue
+        checked += 1
+        since_previous = c_text[accesses[number - 1].end() if number else 0:access.start()]
+        comments = C_COMMENT_RX.findall(since_previous)
+        claim = C_CLAIM_RX.search(comments[-1]) if comments else None
+        where = f"{rel(HELPER_C)}:{line_of(c_text, access.start())}"
+        if claim is None:
+            findings.append(f"{where}: slot {slot} is called without a '<method> is at VTable index <n>' comment directly above")
+        elif int(claim.group(2)) != slot or not owns_slot(interfaces, claim.group(1), slot):
+            method = claim.group(1)
+            findings.append(f"{where}: slot {slot} is called as {method}, WebView2.h declares that at {header_slots(interfaces, method)}")
+    return checked
+
+
+def check_message_ids(c_text: str, udf_texts: list[str], findings: list[str]) -> int:
+    c_ids = dict(re.findall(r"#define WM_WV2_(\w+)\s+\(WM_USER \+ (\d+)\)", c_text))
+    udf_ids: dict[str, str] = {}
+    for text in udf_texts:
+        udf_ids.update(re.findall(r"Global Const \$WM_WV2_(\w+)\s*=\s*0x8000 \+ (\d+)", text))
+    for name in sorted(c_ids.keys() | udf_ids.keys()):
+        if c_ids.get(name) != udf_ids.get(name):
+            findings.append(
+                f"WM_WV2_{name} is WM_USER + {c_ids.get(name, '?')} in {rel(HELPER_C)}, "
+                f"0x8000 + {udf_ids.get(name, '?')} in the UDF"
+            )
+    return len(c_ids)
+
+
+def check_dll_calls(c_text: str, udf_texts: list[str], findings: list[str]) -> tuple[int, list[str]]:
+    """Compare the UDF's DllCall() sites with the exported helper functions; return both name lists."""
+    exports: dict[str, tuple[str, list[str]]] = {}
+    for match in EXPORT_RX.finditer(c_text):
+        parameters = [] if match.group(3).strip() == "void" else [
+            re.sub(r"\s*\*", "*", part.strip().rsplit(None, 1)[0]) for part in match.group(3).split(",")
+        ]
+        exports[match.group(2)] = (re.sub(r"\s*\*", "*", match.group(1)), parameters)
+    def_names = [line.strip() for line in read(HELPER_DEF).splitlines() if line.strip().startswith("WV2Helper_")]
+
+    for name in sorted(exports.keys() ^ set(def_names)):
+        state = "missing from WebView2Helper.def" if name in exports else "not defined in WebView2Helper.c"
+        findings.append(f"{rel(HELPER_DEF)}: {name} {state}")
+
+    checked = 0
+    for path, text in zip(UDF_FILES, udf_texts):
+        text = re.sub(r"(?<=\s)_\s*\n", "\n", text)  # drop line continuations, keep the line count
+        for match in DLLCALL_RX.finditer(text):
+            args = [arg.strip().strip('"') for arg in split_top_level(between_parens(text, text.index("(", match.start())))]
+            where = f"{rel(path)}:{line_of(text, match.start())}"
+            if len(args) < 3 or len(args[3:]) % 2:
+                findings.append(f"{where}: malformed DllCall()")
+                continue
+            checked += 1
+            return_type, name, arg_types = args[1], args[2], args[3::2]
+            if name not in exports:
+                findings.append(f"{where}: calls {name}(), which WebView2Helper.c does not export")
+                continue
+            c_return, c_parameters = exports[name]
+            if return_type not in RETURN_TYPES.get(c_return, {c_return}):
+                findings.append(f"{where}: {name}() returns {c_return}, read as '{return_type}'")
+            if len(arg_types) != len(c_parameters):
+                findings.append(f"{where}: {name}() takes {len(c_parameters)} argument(s), called with {len(arg_types)}")
+            for number, (c_type, arg_type) in enumerate(zip(c_parameters, arg_types)):
+                if arg_type not in PARAM_TYPES.get(c_type, {c_type}):
+                    findings.append(f"{where}: {name}() takes {c_type} as argument {number + 1}, passed as '{arg_type}'")
+    return checked, def_names
+
+
+def pe_machine_and_exports(path: Path) -> tuple[str, list[str]]:
+    data = path.read_bytes()
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[pe:pe + 4] != b"PE\0\0":
+        raise ValueError(f"{path.name} is not a PE file")
+    machine, section_count = struct.unpack_from("<HH", data, pe + 4)
+    optional_size = struct.unpack_from("<H", data, pe + 20)[0]
+    optional = pe + 24
+    magic = struct.unpack_from("<H", data, optional)[0]
+    export_rva = struct.unpack_from("<I", data, optional + (96 if magic == 0x10B else 112))[0]
+
+    sections = []
+    for number in range(section_count):
+        virtual_size, address, raw_size, raw_pointer = struct.unpack_from("<IIII", data, optional + optional_size + number * 40 + 8)
+        sections.append((address, max(virtual_size, raw_size), raw_pointer))
+
+    def offset(rva: int) -> int:
+        for address, size, raw_pointer in sections:
+            if address <= rva < address + size:
+                return rva - address + raw_pointer
+        raise ValueError(f"RVA {rva:#x} outside all sections")
+
+    if not export_rva:
+        return PE_MACHINES.get(machine, hex(machine)), []
+    export = offset(export_rva)
+    name_count = struct.unpack_from("<I", data, export + 24)[0]
+    names = offset(struct.unpack_from("<I", data, export + 32)[0])
+    export_names = []
+    for number in range(name_count):
+        start = offset(struct.unpack_from("<I", data, names + number * 4)[0])
+        export_names.append(data[start:data.index(b"\0", start)].decode("ascii"))
+    return PE_MACHINES.get(machine, hex(machine)), export_names
+
+
+def check_helper_dlls(def_names: list[str], findings: list[str]) -> int:
+    checked = 0
+    for path in HELPER_DLLS:
+        if not path.is_file():
+            findings.append(f"{rel(path)}: missing")
+            continue
+        checked += 1
+        machine, export_names = pe_machine_and_exports(path)
+        expected_machine = "x86" if path.stem in ("WebView2Helper", "WebView2Helper_x86") else "x64"
+        if machine != expected_machine:
+            findings.append(f"{rel(path)}: built for {machine}, expected {expected_machine}")
+        if set(export_names) != set(def_names):
+            missing = sorted(set(def_names) - set(export_names))
+            extra = sorted(set(export_names) - set(def_names))
+            findings.append(f"{rel(path)}: exports differ from WebView2Helper.def (missing {missing}, extra {extra})")
+    return checked
+
+
+def main() -> int:
+    interfaces, sdk_structs, sdk_version = load_sdk()
+    if len(interfaces) < 10:
+        print(f"Protocol check FAILED: only {len(interfaces)} interface(s) parsed from WebView2.h", file=sys.stderr)
+        return 1
+    findings: list[str] = []
+    c_text = read(HELPER_C)
+    udf_texts = [read(path) for path in UDF_FILES]
+
+    udf_sites = check_udf_vtables(interfaces, sdk_structs, findings)
+    helper_sites = check_helper_vtables(interfaces, c_text, findings)
+    message_ids = check_message_ids(c_text, udf_texts, findings)
+    dll_calls, def_names = check_dll_calls(c_text, udf_texts, findings)
+    dlls = check_helper_dlls(def_names, findings)
+
+    if findings:
+        print(f"Protocol check FAILED with {len(findings)} finding(s):", file=sys.stderr)
+        for item in findings:
+            print(f"  - {item}", file=sys.stderr)
+        return 1
+    print(
+        f"Protocol check PASSED against WebView2 SDK {sdk_version}: {udf_sites} UDF vtable access(es), "
+        f"{helper_sites} helper vtable access(es), {message_ids} message id(s), {dll_calls} DllCall signature(s), "
+        f"{dlls} helper DLL(s)."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
