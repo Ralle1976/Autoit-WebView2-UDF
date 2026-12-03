@@ -13,10 +13,17 @@ Contributions are welcome when kept focused, verifiable, and clean.
 4. **Verify before opening a PR:**
    - Include reproduction steps or test verification for bug fixes and new behavior.
    - Follow the existing code style and formatting in the touched files.
-   - Run the repository hygiene check and ensure it passes with `0 findings`:
+   - Run the repository checks (public hygiene, WebView2 protocol, JavaScript syntax) and ensure they pass:
      ```bash
-     python scripts/check_public_hygiene.py
+     python scripts/run_checks.py
      ```
+     With AutoIt installed in its default location, or pointed to via `--au3check <path>`, the AutoIt syntax of every `.au3` file is checked as well.
+   - When `src/WebView2Helper.c` changes, rebuild the helper DLLs (`src\build_helper.bat`) and commit them together with the source. The UDF loads the prebuilt DLLs, so a source-only change never reaches users.
+
+## Checks in detail
+
+- `check_public_hygiene.py` scans for leaked secrets, private addresses, local paths and AI artifacts.
+- `check_protocol.py` compares the vtable indices, window message IDs and `DllCall` signatures of the helper DLL and the UDF with each other and with `WebView2.h` from the SDK package in `bin/`. Every vtable access needs a `<method> is at index <n>` comment (UDF) or `<method> is at VTable index <n>` comment (helper) directly above it, and methods that take a struct by value such as `put_Bounds` need an `@AutoItX64` branch.
 
 ## Review Gate
 

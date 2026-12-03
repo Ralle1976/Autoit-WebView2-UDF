@@ -123,7 +123,7 @@ See [INSTALL.md](INSTALL.md) for detailed instructions.
 **Quick Steps:**
 1. Install WebView2 Runtime (if not present)
 2. Copy Include folder to your project
-3. Copy DLLs from `bin/` to your script directory (or use relative paths)
+3. Copy the DLLs from `bin/` into that `Include/` folder (a `bin/` folder or the script directory works as well)
 4. Test with example scripts
 
 ## File Structure
@@ -165,8 +165,7 @@ WebView2-UDF/
 │
 └── Examples/                     ; Basic examples
     ├── Example_NativeWebView2_Basic.au3
-    ├── Example_ExecuteScript.au3
-    └── Example_HTMLString.au3
+    └── Example_RuntimeCheck.au3
 ```
 
 ## Quick Start
@@ -276,7 +275,7 @@ EndFunc
 | Problem | Solution |
 |---------|----------|
 | Runtime not installed | Use `_WebView2Runtime_CheckAndPromptInstall()` |
-| WebView2Loader.dll not found | Check `bin/` folder or copy DLLs to script directory |
+| WebView2Loader.dll not found | Put the DLLs in the script directory or in a `bin/` or `Include/` folder (see [INSTALL.md](INSTALL.md)) |
 | Controller creation timeout | Ensure callback handles are global variables |
 | JavaScript communication fails | Use polling method with `getPendingAction()` |
 | Modern website doesn't render | Verify Runtime is installed and up-to-date |

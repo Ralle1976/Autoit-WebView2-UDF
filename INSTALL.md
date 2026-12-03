@@ -61,6 +61,8 @@ Include/
 
 **Important:** The correct architecture DLL (x86 or x64) is automatically selected based on your AutoIt version.
 
+The UDF looks for the DLLs in the script directory, in a `bin` folder next to the script or up to three levels above it, in an `Include` folder next to the script or one level above it, and finally in the system directory. Files without the `_x86`/`_x64` suffix are accepted as a fallback.
+
 ### Step 3: Verification
 
 Run this test script:
@@ -120,6 +122,15 @@ Or download manually from Microsoft: https://developer.microsoft.com/microsoft-e
 - Verify WebView2Loader_x64.dll or WebView2Loader_x86.dll exists in Include folder
 - Check that the architecture matches your AutoIt version (x86 or x64)
 - Copy the correct DLL to your script directory or Include folder
+
+### WebView2Helper.dll not found
+
+**Symptom:** Console shows `Warning: WebView2Helper.dll not found`; `_WebView2_SetMessageCallback()` and `_WebView2_SetNavigationCallback()` return False with @error 2
+
+**Solution:**
+- Verify WebView2Helper_x64.dll or WebView2Helper_x86.dll is in one of the locations from step 2
+- Check that the architecture matches your AutoIt version (x86 or x64)
+- The helper DLL needs the Visual C++ 2015-2022 Redistributable; install the variant that matches the DLL architecture
 
 ### Controller creation timeout
 
@@ -199,6 +210,7 @@ When distributing your application:
 - [ ] Include WebView2_COM.au3
 - [ ] Include WebView2Loader_x64.dll and WebView2Loader_x86.dll
 - [ ] Include WebView2Helper_x64.dll and WebView2Helper_x86.dll
+- [ ] Visual C++ 2015-2022 Redistributable is installed on the target machine (the helper DLLs need `VCRUNTIME140.dll`)
 - [ ] Add Runtime check on application startup
 - [ ] Test on Windows 7, 10, and 11
 - [ ] Handle missing Runtime gracefully
@@ -228,6 +240,16 @@ Local $aWebView2 = _WebView2_Create($hGUI2, 0, 0, 800, 600, @AppDataDir & "\App2
 ; Skip runtime check (for controlled environments)
 Local $aWebView = _WebView2_Create($hGUI, 0, 0, 800, 600, Default, False)
 ```
+
+### Rebuilding the Helper DLL
+
+The prebuilt `WebView2Helper_x86.dll` and `WebView2Helper_x64.dll` in `bin/` are built from `src\WebView2Helper.c`. Rebuilding needs Visual Studio 2019 or 2022 with the C++ workload and CMake:
+
+```batch
+src\build_helper.bat
+```
+
+The script writes both DLLs to `bin\` and copies them to `Include\` and `Examples\`; only the copies in `bin\` are tracked by git. `src\compile_helper.bat` builds a single architecture from a Visual Studio Developer Command Prompt instead. When the source changes, commit the rebuilt DLLs in `bin\` together with it.
 
 ## Resources
 
