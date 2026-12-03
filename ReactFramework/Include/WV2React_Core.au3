@@ -179,7 +179,7 @@ Func _WV2React_CreateComponent($sType, $sId, $aOptions = Default)
         $sPayload = $aOptions
     EndIf
 
-    Local $sCmd = '{"action":"createComponent","componentId":"' & $sId & '","componentType":"' & $sType & '","payload":' & $sPayload & '}'
+    Local $sCmd = '{"action":"createComponent","componentId":' & _WebView2_JsonQuote($sId) & ',"componentType":' & _WebView2_JsonQuote($sType) & ',"payload":' & $sPayload & '}'
     _WV2React_SendCommand($sCmd)
 
     Return $sId
@@ -207,7 +207,7 @@ Func _WV2React_UpdateComponent($sId, $aData)
         Return SetError(2, 0, False)
     EndIf
 
-    Local $sCmd = '{"action":"updateComponent","componentId":"' & $sId & '","payload":' & $sPayload & '}'
+    Local $sCmd = '{"action":"updateComponent","componentId":' & _WebView2_JsonQuote($sId) & ',"payload":' & $sPayload & '}'
     _WV2React_SendCommand($sCmd)
 
     Return True
@@ -225,7 +225,7 @@ EndFunc
 Func _WV2React_GetComponentState($sId)
     If Not $__g_bWV2React_Initialized Then Return SetError(1, 0, "")
 
-    Local $sScript = "WV2Bridge.getComponentState('" & $sId & "')"
+    Local $sScript = "WV2Bridge.getComponentState(" & _WebView2_JsonQuote($sId) & ")"
     Local $sResult = _WebView2_ExecuteScript($__g_oWV2React_WebView, $sScript, 3000)
 
     If @error Then Return SetError(2, @error, "")
@@ -244,7 +244,7 @@ EndFunc
 Func _WV2React_DestroyComponent($sId)
     If Not $__g_bWV2React_Initialized Then Return SetError(1, 0, False)
 
-    Local $sCmd = '{"action":"destroyComponent","componentId":"' & $sId & '"}'
+    Local $sCmd = '{"action":"destroyComponent","componentId":' & _WebView2_JsonQuote($sId) & '}'
     _WV2React_SendCommand($sCmd)
 
     ; Aus lokalem Array entfernen
@@ -305,11 +305,8 @@ EndFunc
 Func _WV2React_SendCommand($sJson)
     If Not $__g_bWV2React_Initialized Then Return SetError(1, 0, False)
 
-    ; Escape fuer JavaScript
-    $sJson = StringReplace($sJson, "\", "\\")
-    $sJson = StringReplace($sJson, "'", "\'")
-
-    Local $sScript = "WV2Bridge.handleCommand('" & $sJson & "')"
+    ; Quote as double-quoted JS string literal (escapes backslash, quotes, control chars)
+    Local $sScript = "WV2Bridge.handleCommand(" & _WebView2_JsonQuote($sJson) & ")"
     _WebView2_ExecuteScriptAsync($__g_oWV2React_WebView, $sScript)
 
     Return True
@@ -893,7 +890,7 @@ Func __WV2React_ArrayToJson($aData)
         For $i = 0 To UBound($aData) - 1
             If $i > 0 Then $sJson &= ","
             If IsString($aData[$i]) Then
-                $sJson &= '"' & StringReplace($aData[$i], '"', '\"') & '"'
+                $sJson &= _WebView2_JsonQuote($aData[$i])
             ElseIf IsNumber($aData[$i]) Then
                 $sJson &= $aData[$i]
             Else
@@ -921,9 +918,9 @@ Func __WV2React_ArrayToJson($aData)
             $sJson &= "{"
             For $j = 0 To $iCols - 1
                 If $j > 0 Then $sJson &= ","
-                $sJson &= '"' & $aKeys[$j] & '":'
+                $sJson &= _WebView2_JsonQuote($aKeys[$j]) & ':'
                 If IsString($aData[$i][$j]) Then
-                    $sJson &= '"' & StringReplace($aData[$i][$j], '"', '\"') & '"'
+                    $sJson &= _WebView2_JsonQuote($aData[$i][$j])
                 ElseIf IsNumber($aData[$i][$j]) Then
                     $sJson &= $aData[$i][$j]
                 Else

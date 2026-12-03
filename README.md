@@ -229,6 +229,8 @@ _WebView2_Close($aWebView)
 | `_WebView2_SetZoomFactor()` | Set zoom level |
 | `_WebView2_SetBounds()` | Set control bounds |
 | `_WebView2_Close()` | Close WebView2 instance |
+| `_WebView2_JsonEscape()` | Escape text for a JS/JSON string literal |
+| `_WebView2_JsonQuote()` | Escape and quote text as a JS/JSON string literal |
 
 ## JavaScript-AutoIt Communication
 
@@ -241,7 +243,15 @@ _WebView2_ExecuteScript($aWebView, "showMessage('Hello from AutoIt')")
 ; Pass JSON data
 Local $sJSON = '{"name":"Test","value":42}'
 _WebView2_ExecuteScript($aWebView, "processData(" & $sJSON & ")")
+
+; Dynamic values: always quote + escape, never interpolate raw text
+Local $sUser = 'O''Brien "Admin"'
+_WebView2_ExecuteScript($aWebView, "showMessage(" & _WebView2_JsonQuote($sUser) & ")")
 ```
+
+`_WebView2_JsonQuote()` escapes backslashes, double quotes, control characters and the
+JavaScript line separators U+2028/U+2029. Using raw string concatenation instead allows
+script injection into the page (see [SECURITY.md](SECURITY.md)).
 
 ### From JavaScript to AutoIt
 
@@ -284,6 +294,30 @@ See [Examples/Example_NativeWebView2_Basic.au3](Examples/Example_NativeWebView2_
 | Controller creation timeout | Ensure callback handles are global variables |
 | JavaScript communication fails | Use polling method with `getPendingAction()` |
 | Modern website doesn't render | Verify Runtime is installed and up-to-date |
+
+## Quality Checks (offline)
+
+The repository ships a deterministic, fully offline test suite (Node.js, no dependencies):
+
+```bash
+node tests/run-tests.js
+```
+
+It runs three gates:
+
+1. **Public safety scan** - secrets, tokens, private keys, local user paths and build artefacts.
+2. **AutoIt static analysis** - balanced blocks (`Func`/`If`/`While`/`For`/`Select`/`Switch`/`With`/`Do`),
+   duplicate functions, resolvable `#include` targets and the script-escaping rules from SECURITY.md.
+3. **JavaScript and bridge tests** - syntax check of every shipped `.js` file plus DOM-level
+   regression tests that feed hostile database metadata into the SQLiteManager UI.
+
+Add `--skip-git` to skip the git-based artefact checks (e.g. when running from a source archive).
+See [tests/README.md](tests/README.md) for details.
+
+## Security
+
+The trust model of the AutoIt <-> JavaScript bridge and hardening guidance are documented in
+[SECURITY.md](SECURITY.md). Please report vulnerabilities privately as described there.
 
 ## Deployment Checklist
 

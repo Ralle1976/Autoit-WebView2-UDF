@@ -151,16 +151,16 @@ Func _WV2Anim_Animate($sSelector, $aProperties, $iDuration = 1000, $sEasing = "e
 
         ; Numerische Werte ohne Quotes
         If StringIsFloat($sVal) Or StringIsInt($sVal) Then
-            $sProps &= '"' & $sKey & '":' & $sVal
+            $sProps &= _WebView2_JsonQuote($sKey) & ':' & $sVal
         Else
             ; String-Werte mit Quotes
-            $sProps &= '"' & $sKey & '":"' & $sVal & '"'
+            $sProps &= _WebView2_JsonQuote($sKey) & ':' & _WebView2_JsonQuote($sVal)
         EndIf
     Next
     $sProps &= "}"
 
     ; JavaScript Command
-    Local $sScript = "WV2Anim.animate('" & $sSelector & "', " & $sProps & ", " & $iDuration & ", '" & $sEasing & "');"
+    Local $sScript = "WV2Anim.animate(" & _WebView2_JsonQuote($sSelector) & ", " & $sProps & ", " & Int($iDuration) & ", " & _WebView2_JsonQuote($sEasing) & ");"
     _WV2Anim_ExecuteJS($sScript)
 
     Return True
@@ -180,7 +180,7 @@ EndFunc
 Func _WV2Anim_AnimateEx($sSelector, $sJsonOptions)
     If Not $__g_bWV2Anim_Initialized Then Return SetError(1, 0, False)
 
-    Local $sScript = "WV2Anim.animateEx('" & $sSelector & "', " & $sJsonOptions & ");"
+    Local $sScript = "WV2Anim.animateEx(" & _WebView2_JsonQuote($sSelector) & ", " & $sJsonOptions & ");"
     _WV2Anim_ExecuteJS($sScript)
 
     Return True
@@ -211,7 +211,7 @@ Func _WV2Anim_Timeline($bAutoplay = True)
 
     ; Timeline im Browser erstellen
     Local $sAutoplay = $bAutoplay ? "true" : "false"
-    Local $sScript = "WV2Anim.createTimeline('" & $sTimelineID & "', " & $sAutoplay & ");"
+    Local $sScript = "WV2Anim.createTimeline(" & _WebView2_JsonQuote($sTimelineID) & ", " & $sAutoplay & ");"
     _WV2Anim_ExecuteJS($sScript)
 
     Return $sTimelineID
@@ -246,22 +246,22 @@ Func _WV2Anim_TimelineAdd($sTimelineID, $sSelector, $aProperties, $iDuration = 1
         Local $sVal = $aProperties[$i + 1]
 
         If StringIsFloat($sVal) Or StringIsInt($sVal) Then
-            $sProps &= '"' & $sKey & '":' & $sVal
+            $sProps &= _WebView2_JsonQuote($sKey) & ':' & $sVal
         Else
-            $sProps &= '"' & $sKey & '":"' & $sVal & '"'
+            $sProps &= _WebView2_JsonQuote($sKey) & ':' & _WebView2_JsonQuote($sVal)
         EndIf
     Next
     $sProps &= "}"
 
-    ; Offset formatieren
+    ; Offset formatieren ("+=500", "-=200" oder absolute Zahl in ms)
     Local $sOffsetStr = ""
     If IsString($iOffset) Then
-        $sOffsetStr = '"' & $iOffset & '"'
+        $sOffsetStr = _WebView2_JsonQuote($iOffset)
     Else
-        $sOffsetStr = $iOffset
+        $sOffsetStr = Int($iOffset)
     EndIf
 
-    Local $sScript = "WV2Anim.timelineAdd('" & $sTimelineID & "', '" & $sSelector & "', " & $sProps & ", " & $iDuration & ", '" & $sEasing & "', " & $sOffsetStr & ");"
+    Local $sScript = "WV2Anim.timelineAdd(" & _WebView2_JsonQuote($sTimelineID) & ", " & _WebView2_JsonQuote($sSelector) & ", " & $sProps & ", " & Int($iDuration) & ", " & _WebView2_JsonQuote($sEasing) & ", " & $sOffsetStr & ");"
     _WV2Anim_ExecuteJS($sScript)
 
     Return True
@@ -278,7 +278,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WV2Anim_TimelinePlay($sTimelineID)
     If Not $__g_bWV2Anim_Initialized Then Return SetError(1, 0, False)
-    Local $sScript = "WV2Anim.timelinePlay('" & $sTimelineID & "');"
+    Local $sScript = "WV2Anim.timelinePlay(" & _WebView2_JsonQuote($sTimelineID) & ");"
     _WV2Anim_ExecuteJS($sScript)
     Return True
 EndFunc
@@ -294,7 +294,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WV2Anim_TimelinePause($sTimelineID)
     If Not $__g_bWV2Anim_Initialized Then Return SetError(1, 0, False)
-    Local $sScript = "WV2Anim.timelinePause('" & $sTimelineID & "');"
+    Local $sScript = "WV2Anim.timelinePause(" & _WebView2_JsonQuote($sTimelineID) & ");"
     _WV2Anim_ExecuteJS($sScript)
     Return True
 EndFunc
@@ -310,7 +310,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WV2Anim_TimelineRestart($sTimelineID)
     If Not $__g_bWV2Anim_Initialized Then Return SetError(1, 0, False)
-    Local $sScript = "WV2Anim.timelineRestart('" & $sTimelineID & "');"
+    Local $sScript = "WV2Anim.timelineRestart(" & _WebView2_JsonQuote($sTimelineID) & ");"
     _WV2Anim_ExecuteJS($sScript)
     Return True
 EndFunc
@@ -326,7 +326,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WV2Anim_TimelineReverse($sTimelineID)
     If Not $__g_bWV2Anim_Initialized Then Return SetError(1, 0, False)
-    Local $sScript = "WV2Anim.timelineReverse('" & $sTimelineID & "');"
+    Local $sScript = "WV2Anim.timelineReverse(" & _WebView2_JsonQuote($sTimelineID) & ");"
     _WV2Anim_ExecuteJS($sScript)
     Return True
 EndFunc
@@ -356,14 +356,14 @@ Func _WV2Anim_Stagger($sSelector, $aProperties, $iDelay = 100, $iDuration = 1000
         Local $sVal = $aProperties[$i + 1]
 
         If StringIsFloat($sVal) Or StringIsInt($sVal) Then
-            $sProps &= '"' & $sKey & '":' & $sVal
+            $sProps &= _WebView2_JsonQuote($sKey) & ':' & $sVal
         Else
-            $sProps &= '"' & $sKey & '":"' & $sVal & '"'
+            $sProps &= _WebView2_JsonQuote($sKey) & ':' & _WebView2_JsonQuote($sVal)
         EndIf
     Next
     $sProps &= "}"
 
-    Local $sScript = "WV2Anim.stagger('" & $sSelector & "', " & $sProps & ", " & $iDelay & ", " & $iDuration & ", '" & $sEasing & "');"
+    Local $sScript = "WV2Anim.stagger(" & _WebView2_JsonQuote($sSelector) & ", " & $sProps & ", " & Int($iDelay) & ", " & Int($iDuration) & ", " & _WebView2_JsonQuote($sEasing) & ");"
     _WV2Anim_ExecuteJS($sScript)
 
     Return True
@@ -380,7 +380,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WV2Anim_Stop($sSelector)
     If Not $__g_bWV2Anim_Initialized Then Return SetError(1, 0, False)
-    Local $sScript = "WV2Anim.stop('" & $sSelector & "');"
+    Local $sScript = "WV2Anim.stop(" & _WebView2_JsonQuote($sSelector) & ");"
     _WV2Anim_ExecuteJS($sScript)
     Return True
 EndFunc
@@ -412,14 +412,8 @@ EndFunc
 Func _WV2Anim_SetHTML($sHTML)
     If Not $__g_bWV2Anim_Initialized Then Return SetError(1, 0, False)
 
-    ; Escape fuer JavaScript
-    $sHTML = StringReplace($sHTML, "\", "\\")
-    $sHTML = StringReplace($sHTML, "'", "\'")
-    $sHTML = StringReplace($sHTML, @CRLF, "\n")
-    $sHTML = StringReplace($sHTML, @CR, "\n")
-    $sHTML = StringReplace($sHTML, @LF, "\n")
-
-    Local $sScript = "document.body.innerHTML = '" & $sHTML & "';"
+    ; Quote as JS string literal (escapes backslash, quotes, control characters)
+    Local $sScript = "document.body.innerHTML = " & _WebView2_JsonQuote($sHTML) & ";"
     _WV2Anim_ExecuteJS($sScript)
 
     Return True

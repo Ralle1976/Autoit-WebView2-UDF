@@ -163,6 +163,21 @@ function setTheme(t) {
 }
 
 // Schema Rendering
+// NOTE: table/column names come from the opened database and must never be
+// interpolated into HTML or inline handlers - build DOM nodes instead.
+function makeEl(tag, cls) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    return el;
+}
+
+function makeButton(label, handler) {
+    var btn = document.createElement('button');
+    btn.textContent = label;
+    btn.onclick = function(ev) { ev.stopPropagation(); handler(); };
+    return btn;
+}
+
 function renderSchema() {
     var e = document.getElementById('schema');
     var f = document.getElementById('schemaSearch').value.toLowerCase();
@@ -172,32 +187,52 @@ function renderSchema() {
         return;
     }
 
-    var h = '';
+    e.innerHTML = '';
     schema.forEach(function(t) {
         if (f && t.n.toLowerCase().indexOf(f) < 0) return;
 
-        h += '<div class="table-item">';
-        h += '<div class="table-header" onclick="toggleTable(this)" data-name="' + t.n + '">';
-        h += '<span class="table-icon ' + (t.t === 'table' ? 't' : 'v') + '">' + (t.t === 'table' ? 'T' : 'V') + '</span>';
-        h += '<span class="table-name">' + t.n + '</span>';
-        h += '<div class="table-actions">';
-        h += '<button onclick="event.stopPropagation();selectTable(\'' + t.n + '\')">SELECT</button>';
-        h += '<button onclick="event.stopPropagation();showTableInfo(\'' + t.n + '\')">Info</button>';
-        h += '</div></div>';
-        h += '<div class="table-cols" id="cols_' + t.n + '">';
+        var item = makeEl('div', 'table-item');
+        var header = makeEl('div', 'table-header');
+        header.dataset.name = t.n;
+        header.onclick = function() { toggleTable(header); };
+
+        var icon = makeEl('span', 'table-icon ' + (t.t === 'table' ? 't' : 'v'));
+        icon.textContent = (t.t === 'table' ? 'T' : 'V');
+        header.appendChild(icon);
+
+        var name = makeEl('span', 'table-name');
+        name.textContent = t.n;
+        header.appendChild(name);
+
+        var actions = makeEl('div', 'table-actions');
+        actions.appendChild(makeButton('SELECT', function() { selectTable(t.n); }));
+        actions.appendChild(makeButton('Info', function() { showTableInfo(t.n); }));
+        header.appendChild(actions);
+        item.appendChild(header);
+
+        var cols = makeEl('div', 'table-cols');
+        cols.id = 'cols_' + t.n;
 
         t.cols.forEach(function(c) {
-            h += '<div class="col-item" onclick="insertColumn(\'' + c.n + '\')">';
-            h += (c.pk ? '<span class="col-pk">PK</span>' : '');
-            h += '<span>' + c.n + '</span>';
-            h += '<span class="col-type">' + c.t + '</span>';
-            h += '</div>';
+            var col = makeEl('div', 'col-item');
+            col.onclick = function() { insertColumn(c.n); };
+            if (c.pk) {
+                var pk = makeEl('span', 'col-pk');
+                pk.textContent = 'PK';
+                col.appendChild(pk);
+            }
+            var colName = makeEl('span');
+            colName.textContent = c.n;
+            col.appendChild(colName);
+            var colType = makeEl('span', 'col-type');
+            colType.textContent = c.t;
+            col.appendChild(colType);
+            cols.appendChild(col);
         });
 
-        h += '</div></div>';
+        item.appendChild(cols);
+        e.appendChild(item);
     });
-
-    e.innerHTML = h;
 }
 
 function filterSchema() { renderSchema(); }
@@ -233,33 +268,69 @@ function showTableInfo(n) {
     var t = schema.find(function(x) { return x.n === n; });
     if (!t) return;
 
-    var h = '<div class="ip-section"><h4>Spalten</h4>';
+    var box = document.getElementById('ipContent');
+    box.innerHTML = '';
+
+    var section = makeEl('div', 'ip-section');
+    var hCols = makeEl('h4');
+    hCols.textContent = 'Spalten';
+    section.appendChild(hCols);
     t.cols.forEach(function(c) {
-        h += '<div class="ip-row"><span>' + c.n;
-        h += (c.pk ? ' <span class="col-pk">PK</span>' : '');
-        h += (c.nn ? ' NOT NULL' : '');
-        h += '</span><span class="col-type">' + c.t + '</span></div>';
+        var row = makeEl('div', 'ip-row');
+        var left = makeEl('span');
+        left.textContent = c.n;
+        if (c.pk) {
+            left.appendChild(document.createTextNode(' '));
+            var pk = makeEl('span', 'col-pk');
+            pk.textContent = 'PK';
+            left.appendChild(pk);
+        }
+        if (c.nn) left.appendChild(document.createTextNode(' NOT NULL'));
+        row.appendChild(left);
+        var type = makeEl('span', 'col-type');
+        type.textContent = c.t;
+        row.appendChild(type);
+        section.appendChild(row);
     });
-    h += '</div>';
+    box.appendChild(section);
 
     if (t.fk.length) {
-        h += '<div class="ip-section"><h4>Foreign Keys</h4>';
+        var fkSection = makeEl('div', 'ip-section');
+        var hFk = makeEl('h4');
+        hFk.textContent = 'Foreign Keys';
+        fkSection.appendChild(hFk);
         t.fk.forEach(function(f) {
-            h += '<div class="ip-row"><span>' + f.from + '</span><span class="col-fk">' + f.to + '</span></div>';
+            var row = makeEl('div', 'ip-row');
+            var from = makeEl('span');
+            from.textContent = f.from;
+            row.appendChild(from);
+            var to = makeEl('span', 'col-fk');
+            to.textContent = f.to;
+            row.appendChild(to);
+            fkSection.appendChild(row);
         });
-        h += '</div>';
+        box.appendChild(fkSection);
     }
 
     if (t.idx.length) {
-        h += '<div class="ip-section"><h4>Indizes</h4>';
+        var idxSection = makeEl('div', 'ip-section');
+        var hIdx = makeEl('h4');
+        hIdx.textContent = 'Indizes';
+        idxSection.appendChild(hIdx);
         t.idx.forEach(function(i) {
-            h += '<div class="ip-row"><span>' + i.n + '</span><span>' + (i.u ? 'UNIQUE' : '') + '</span></div>';
+            var row = makeEl('div', 'ip-row');
+            var idxName = makeEl('span');
+            idxName.textContent = i.n;
+            row.appendChild(idxName);
+            var idxType = makeEl('span');
+            idxType.textContent = (i.u ? 'UNIQUE' : '');
+            row.appendChild(idxType);
+            idxSection.appendChild(row);
         });
-        h += '</div>';
+        box.appendChild(idxSection);
     }
 
     document.getElementById('ipTitle').textContent = n;
-    document.getElementById('ipContent').innerHTML = h;
     document.querySelector('.layout').classList.add('info-open');
     document.getElementById('resizerRight').style.display = 'block';
 }
@@ -297,10 +368,12 @@ function highlightSQL() {
     var fnRe = new RegExp('\\b(' + FUNCTIONS.join('|') + ')\\s*\\(', 'gi');
     h = h.replace(fnRe, '<span class="hl-function">$1</span>(');
 
-    // Table names
+    // Table names (regex-escaped + HTML-escaped: names come from the database)
     schema.forEach(function(t) {
-        var re = new RegExp('\\b' + t.n + '\\b', 'gi');
-        h = h.replace(re, '<span class="hl-table">' + t.n + '</span>');
+        var safe = String(t.n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        var re = new RegExp('\\b' + safe + '\\b', 'gi');
+        var label = '<span class="hl-table">' + esc(t.n) + '</span>';
+        h = h.replace(re, function() { return label; });
     });
 
     document.getElementById('highlight').innerHTML = h;
@@ -387,9 +460,9 @@ function showAC() {
     var h = '';
     acItems.slice(0, 10).forEach(function(it, i) {
         h += '<div class="ac-item' + (i === acIndex ? ' selected' : '') + '" onclick="selectAC(' + i + ')">';
-        h += '<span class="ac-icon ' + it.t + '">' + it.t.toUpperCase() + '</span>';
-        h += '<span class="ac-text">' + it.n + '</span>';
-        h += '<span class="ac-hint">' + it.h + '</span>';
+        h += '<span class="ac-icon ' + esc(it.t) + '">' + esc(String(it.t).toUpperCase()) + '</span>';
+        h += '<span class="ac-text">' + esc(it.n) + '</span>';
+        h += '<span class="ac-hint">' + esc(it.h) + '</span>';
         h += '</div>';
     });
     ac.innerHTML = h;
@@ -477,7 +550,7 @@ function renderWizardForm() {
     var f = document.getElementById('wizardForm');
     var tbOpts = '<option value="">Tabelle waehlen...</option>';
     schema.filter(function(t) { return t.t === 'table'; }).forEach(function(t) {
-        tbOpts += '<option value="' + t.n + '">' + t.n + '</option>';
+        tbOpts += '<option value="' + escAttr(t.n) + '">' + esc(t.n) + '</option>';
     });
 
     var h = '';
@@ -641,9 +714,9 @@ function autoDetectJoin() {
     var order = getTableOrder(t1, t2);
     document.getElementById('wJoinOn').value = order.on;
 
-    var hint = '<b>Empfohlene Reihenfolge:</b> ' + order.main + ' → ' + order.join + ' ' + order.hint;
+    var hint = '<b>Empfohlene Reihenfolge:</b> ' + esc(order.main) + ' → ' + esc(order.join) + ' ' + esc(order.hint);
     if (order.on) {
-        hint += '<br><b>Auto-erkannte Bedingung:</b> ' + order.on;
+        hint += '<br><b>Auto-erkannte Bedingung:</b> ' + esc(order.on);
     }
     document.getElementById('joinHint').innerHTML = hint;
     updateWizardPreview();
@@ -705,7 +778,7 @@ function showTemplates() {
     var h = '<div class="templates-grid">';
     tpls.forEach(function(t, i) {
         h += '<div class="template-item" onclick="useTemplate(' + i + ')">';
-        h += '<div class="template-name">' + t.n + '</div>';
+        h += '<div class="template-name">' + esc(t.n) + '</div>';
         h += '<div class="template-sql">' + esc(t.sql) + '</div>';
         h += '</div>';
     });
@@ -771,7 +844,17 @@ document.addEventListener('mouseup', function() {
 // Utility
 function esc(s) {
     if (s == null) return '';
-    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+// For HTML attribute values - same escaping, kept as a named alias for clarity
+function escAttr(s) {
+    return esc(s);
 }
 
 function toast(msg) {
@@ -821,10 +904,9 @@ function generateMermaidERD() {
             table.fk.forEach(function(fk) {
                 var parts = fk.to.split('.');
                 if (parts.length === 2) {
-                    var targetTable = parts[0];
-                    var targetCol = parts[1];
+                    var targetTable = sanitizeName(parts[0]);
                     // Format: table1 ||--o{ table2 : "has"
-                    relationships.push('    ' + targetTable + ' ||--o{ ' + table.n + ' : "' + fk.from + '"');
+                    relationships.push('    ' + targetTable + ' ||--o{ ' + sanitizeName(table.n) + ' : "' + sanitizeName(fk.from) + '"');
                 }
             });
         }
@@ -837,7 +919,7 @@ function generateMermaidERD() {
 
     // Add table definitions with columns
     tables.forEach(function(table) {
-        lines.push('    ' + table.n + ' {');
+        lines.push('    ' + sanitizeName(table.n) + ' {');
         table.cols.forEach(function(col) {
             var colType = sanitizeType(col.t || 'TEXT');
             var colName = sanitizeName(col.n);

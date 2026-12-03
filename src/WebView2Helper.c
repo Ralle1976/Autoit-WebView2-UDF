@@ -13,6 +13,8 @@
 #include <windows.h>
 #include <objbase.h>
 #include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
 
 /* WebView2 interface GUIDs */
 static const GUID IID_ICoreWebView2Environment =
@@ -61,7 +63,7 @@ typedef struct EnvironmentHandler {
 static HRESULT __stdcall EnvHandler_QueryInterface(EnvironmentHandler* pThis, REFIID riid, void** ppvObject) {
     if (IsEqualGUID(riid, &IID_IUnknown)) {
         *ppvObject = pThis;
-        pThis->refCount++;
+        InterlockedIncrement(&pThis->refCount);
         return S_OK;
     }
     *ppvObject = NULL;
@@ -75,7 +77,7 @@ static ULONG __stdcall EnvHandler_AddRef(EnvironmentHandler* pThis) {
 static ULONG __stdcall EnvHandler_Release(EnvironmentHandler* pThis) {
     LONG ref = InterlockedDecrement(&pThis->refCount);
     if (ref == 0) {
-        free(pThis->lpVtbl);
+        /* vtable is a static array - must NOT be freed */
         free(pThis);
     }
     return ref;
@@ -121,7 +123,7 @@ typedef struct ControllerHandler {
 static HRESULT __stdcall CtrlHandler_QueryInterface(ControllerHandler* pThis, REFIID riid, void** ppvObject) {
     if (IsEqualGUID(riid, &IID_IUnknown)) {
         *ppvObject = pThis;
-        pThis->refCount++;
+        InterlockedIncrement(&pThis->refCount);
         return S_OK;
     }
     *ppvObject = NULL;
@@ -135,7 +137,7 @@ static ULONG __stdcall CtrlHandler_AddRef(ControllerHandler* pThis) {
 static ULONG __stdcall CtrlHandler_Release(ControllerHandler* pThis) {
     LONG ref = InterlockedDecrement(&pThis->refCount);
     if (ref == 0) {
-        free(pThis->lpVtbl);
+        /* vtable is a static array - must NOT be freed */
         free(pThis);
     }
     return ref;
@@ -190,7 +192,7 @@ typedef struct NavigationHandler {
 static HRESULT __stdcall NavHandler_QueryInterface(NavigationHandler* pThis, REFIID riid, void** ppvObject) {
     if (IsEqualGUID(riid, &IID_IUnknown)) {
         *ppvObject = pThis;
-        pThis->refCount++;
+        InterlockedIncrement(&pThis->refCount);
         return S_OK;
     }
     *ppvObject = NULL;
@@ -204,7 +206,7 @@ static ULONG __stdcall NavHandler_AddRef(NavigationHandler* pThis) {
 static ULONG __stdcall NavHandler_Release(NavigationHandler* pThis) {
     LONG ref = InterlockedDecrement(&pThis->refCount);
     if (ref == 0) {
-        free(pThis->lpVtbl);
+        /* vtable is a static array - must NOT be freed */
         free(pThis);
     }
     return ref;
@@ -251,7 +253,7 @@ typedef struct WebMessageHandler {
 static HRESULT __stdcall MsgHandler_QueryInterface(WebMessageHandler* pThis, REFIID riid, void** ppvObject) {
     if (IsEqualGUID(riid, &IID_IUnknown)) {
         *ppvObject = pThis;
-        pThis->refCount++;
+        InterlockedIncrement(&pThis->refCount);
         return S_OK;
     }
     *ppvObject = NULL;
@@ -265,7 +267,7 @@ static ULONG __stdcall MsgHandler_AddRef(WebMessageHandler* pThis) {
 static ULONG __stdcall MsgHandler_Release(WebMessageHandler* pThis) {
     LONG ref = InterlockedDecrement(&pThis->refCount);
     if (ref == 0) {
-        free(pThis->lpVtbl);
+        /* vtable is a static array - must NOT be freed */
         free(pThis);
     }
     return ref;
@@ -273,7 +275,7 @@ static ULONG __stdcall MsgHandler_Release(WebMessageHandler* pThis) {
 
 static HRESULT __stdcall MsgHandler_Invoke(WebMessageHandler* pThis, void* pSender, void* pArgs) {
     if (pArgs != NULL) {
-        /* TryGetWebMessageAsString is at VTable index 4 */
+        /* VTable: 3=get_Source, 4=get_WebMessageAsJson, 5=TryGetWebMessageAsString */
         void*** pArgsVT = (void***)pArgs;
         LPWSTR pMessage = NULL;
         HRESULT hr = ((HRESULT (__stdcall *)(void*, LPWSTR*))(*pArgsVT)[4])(pArgs, &pMessage);
@@ -284,7 +286,7 @@ static HRESULT __stdcall MsgHandler_Invoke(WebMessageHandler* pThis, void* pSend
             LeaveCriticalSection(&g_cs);
             CoTaskMemFree(pMessage);
         } else {
-            /* Try get_WebMessageAsJson at VTable index 5 */
+            /* Fall back to the plain string accessor */
             hr = ((HRESULT (__stdcall *)(void*, LPWSTR*))(*pArgsVT)[5])(pArgs, &pMessage);
             if (SUCCEEDED(hr) && pMessage != NULL) {
                 EnterCriticalSection(&g_cs);
@@ -326,7 +328,7 @@ typedef struct ScriptHandler {
 static HRESULT __stdcall ScriptHandler_QueryInterface(ScriptHandler* pThis, REFIID riid, void** ppvObject) {
     if (IsEqualGUID(riid, &IID_IUnknown)) {
         *ppvObject = pThis;
-        pThis->refCount++;
+        InterlockedIncrement(&pThis->refCount);
         return S_OK;
     }
     *ppvObject = NULL;
@@ -340,7 +342,7 @@ static ULONG __stdcall ScriptHandler_AddRef(ScriptHandler* pThis) {
 static ULONG __stdcall ScriptHandler_Release(ScriptHandler* pThis) {
     LONG ref = InterlockedDecrement(&pThis->refCount);
     if (ref == 0) {
-        free(pThis->lpVtbl);
+        /* vtable is a static array - must NOT be freed */
         free(pThis);
     }
     return ref;
