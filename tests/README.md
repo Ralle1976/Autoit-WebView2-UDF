@@ -27,13 +27,16 @@ Scans every tracked text file for:
 ### 2. AutoIt static analysis (`lib/au3-analyzer.js`)
 
 * balanced `Func`/`EndFunc`, `If`/`EndIf`, `While`/`WEnd`, `For`/`Next`, `Select`/`EndSelect`,
-  `Switch`/`EndSwitch`, `With`/`EndWith`, `Do`/`Until`, `#Region`/`#EndRegion`
+  `Switch`/`EndSwitch`, `With`/`EndWith`, `Do`/`Loop`/`Until`, `#Region`/`#EndRegion`
   (both `EndIf` and `End If` spellings, single-line `If ... Then ...` handled)
 * duplicate `Func` names inside one file
-* every `#include "..."` target exists
+* every `#include "..."` target exists (Windows-style `\` paths are normalised, so the
+  check also works on case-sensitive CI runners)
 * `#include-once` in library files
-* regression rule: no raw variable may be interpolated into a JS string literal
-  (`fn('" & $value & "')`) - use `_WebView2_JsonQuote()` instead
+* regression rule: no raw variable may be interpolated into a single-quoted JS string
+  literal (`fn('" & $value & "')`) - use `_WebView2_JsonQuote()` instead. A
+  double-quoted literal (`fn(" & $value & ")`) is not matched, because that form
+  carries an already escaped JSON literal in this code base.
 
 ### 3. JavaScript and bridge tests (`lib/js-bridge-tests.js`)
 
@@ -45,9 +48,12 @@ Scans every tracked text file for:
   - `highlightSQL()` escapes both regex metacharacters and HTML,
   - `generateMermaidERD()` sanitizes identifiers,
   - no dynamic inline `onclick`/`innerHTML` interpolation creeps back in
-* verifies `_WebView2_JsonEscape()`/`_WebView2_JsonQuote()` cover all required escapes
-* verifies `src/WebView2Helper.c` does not free its static COM vtable and uses interlocked
-  reference counting
+* checks that `_WebView2_JsonEscape()`/`_WebView2_JsonQuote()` exist and cover the
+  required escape sequences. This is a source-level check - the AutoIt functions are
+  not executed, so their runtime behaviour is not covered here.
+* checks that `src/WebView2Helper.c` does not free its static COM vtable and uses
+  interlocked reference counting. This is a source-level check, the helper is not
+  compiled or executed here.
 
 ## Adding tests
 

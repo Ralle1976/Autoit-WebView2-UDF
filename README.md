@@ -136,25 +136,44 @@ WebView2-UDF/
 │   ├── WebView2_Callbacks.au3    ; COM callback handlers
 │   └── WebView2_COM.au3          ; COM interface definitions
 │
+├── src/                          ; C source of the helper DLL
+│   ├── WebView2Helper.c          ; COM handler implementation
+│   ├── WebView2Helper.def        ; Exported symbols
+│   ├── CMakeLists.txt
+│   ├── build_helper.bat
+│   └── compile_helper.bat
+│
 ├── bin/                          ; All DLLs (central location)
+│   ├── WebView2Loader.dll        ; Microsoft loader (default)
 │   ├── WebView2Loader_x64.dll    ; Microsoft loader (64-bit)
 │   ├── WebView2Loader_x86.dll    ; Microsoft loader (32-bit)
+│   ├── WebView2Helper.dll        ; Helper DLL (default)
 │   ├── WebView2Helper_x64.dll    ; Helper DLL (64-bit)
-│   └── WebView2Helper_x86.dll    ; Helper DLL (32-bit)
+│   ├── WebView2Helper_x86.dll    ; Helper DLL (32-bit)
+│   ├── extract_dll.bat
+│   └── webview2.nupkg
 │
 ├── ReactFramework/               ; WV2React UI Framework
 │   ├── Include/
 │   │   ├── WV2React_Core.au3     ; Core with Dual-Mode
 │   │   ├── WV2React_Grid.au3     ; Data Grid component
 │   │   ├── WV2React_Map.au3      ; Leaflet.js maps
-│   │   └── WV2React_UI.au3       ; UI components
+│   │   ├── WV2React_UI.au3       ; UI components
 │   │   └── js/
+│   │       ├── all-components.js
+│   │       ├── components/       ; Component implementations
 │   │       ├── dom/              ; DOM API components
 │   │       └── react/            ; React components
 │   └── Examples/
-│       └── ReactFramework_Showcase.au3
+│       ├── ReactFramework_Showcase.au3
+│       ├── StandortManager.au3
+│       └── showcase.js
 │
 ├── SQLiteManager/                ; SQLite Manager showcase
+│   ├── SQLiteManager.au3         ; AutoIt front-end
+│   ├── ui/                       ; Web UI (HTML/CSS/JS)
+│   ├── HANDBUCH.md
+│   └── sqlite3_x64.dll
 │
 ├── Extensions/                   ; Additional Extensions
 │   ├── WV2_Chart/                ; Chart.js integration
@@ -163,6 +182,15 @@ WebView2-UDF/
 │   └── WV2_Animation/            ; Anime.js integration
 │       ├── Include/WV2_Animation.au3
 │       └── Examples/
+│
+├── tests/                        ; Offline test suite (Node.js)
+│   ├── run-tests.js              ; Entry point
+│   └── lib/
+│
+├── scripts/                      ; Repository tooling
+│   └── check_public_hygiene.py   ; Zero-leak scan for public releases
+│
+├── docs/                         ; Manual and wiki
 │
 └── Examples/                     ; Basic examples
     ├── Example_NativeWebView2_Basic.au3
@@ -307,7 +335,8 @@ It runs three gates:
 
 1. **Public safety scan** - secrets, tokens, private keys, local user paths and build artefacts.
 2. **AutoIt static analysis** - balanced blocks (`Func`/`If`/`While`/`For`/`Select`/`Switch`/`With`/`Do`),
-   duplicate functions, resolvable `#include` targets and the script-escaping rules from SECURITY.md.
+   duplicate functions, resolvable `#include` targets and the script-escaping rules from SECURITY.md
+   (SECURITY.md documents how far that enforcement actually reaches).
 3. **JavaScript and bridge tests** - syntax check of every shipped `.js` file plus DOM-level
    regression tests that feed hostile database metadata into the SQLiteManager UI.
 
