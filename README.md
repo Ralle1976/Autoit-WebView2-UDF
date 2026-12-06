@@ -257,6 +257,8 @@ _WebView2_Close($aWebView)
 | `_WebView2_Create()` | Create WebView2 instance |
 | `_WebView2_Navigate()` | Navigate to URL |
 | `_WebView2_NavigateToString()` | Load HTML from string |
+| `_WebView2_WaitForNavigation()` | Wait synchronously until the navigation completes |
+| `_WebView2_NavigateAndWait()` | Navigate to URL and block until loaded |
 | `_WebView2_ExecuteScript()` | Execute JavaScript (synchronous) |
 | `_WebView2_ExecuteScriptAsync()` | Execute JavaScript (asynchronous) |
 | `_WebView2_GetSource()` | Get current URL |

@@ -40,6 +40,26 @@ Solutions for common WebView2 UDF issues.
 
 ---
 
+### WebView2 creation fails with HRESULT 0x802A000C when WebView2Helper.dll is missing
+
+**Symptoms:**
+- Console debug shows `WebView2Helper.dll not found, using fallback mode`
+- `_WebView2_Create()` returns @error 4 and the debug line
+  `CreateCoreWebView2Controller failed: 0x802A000C`
+
+**Cause:**
+- The fallback controller path (without the helper DLL) is not able to attach
+  the WebView2 controller to the host window in all environments.
+
+**Solution:**
+- Keep `WebView2Helper.dll` (plus the `WebView2Helper_x86/_x64.dll` variants)
+  next to `WebView2Loader.dll` — the `bin\extract_dll.bat` script extracts
+  all of them. Navigation wait (`_WebView2_WaitForNavigation`,
+  `_WebView2_NavigateAndWait`) and `_WebView2_CapturePreview` work through
+  the AutoIt-native handlers regardless of the helper DLL.
+
+---
+
 ### WebView2 Runtime not installed (Error 2)
 
 **Symptoms:**

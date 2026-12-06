@@ -55,7 +55,13 @@ While 1
 
         Case $g_idBtnRender
             _WebView2_NavigateToString($g_aWebView2, _BuildDemoHtml())
-            GUICtrlSetData($g_idLblStatus, "Demo page rendered.")
+            If @error Then
+                GUICtrlSetData($g_idLblStatus, "Error: NavigateToString failed (error " & @error & ")")
+            ElseIf _WebView2_WaitForNavigation($g_aWebView2) Then
+                GUICtrlSetData($g_idLblStatus, "Demo page rendered.")
+            Else
+                GUICtrlSetData($g_idLblStatus, "Error: Navigation failed or timed out (error " & @error & ")")
+            EndIf
 
         Case $g_idBtnCapturePng
             _Capture($COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG)

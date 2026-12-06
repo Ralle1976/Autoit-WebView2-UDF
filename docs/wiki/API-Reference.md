@@ -270,7 +270,68 @@ _WebView2_NavigateToString($aWebView, $sHTML)
 ```autoit
 Local $sHTML = '<!DOCTYPE html><html><body><h1>Hello World!</h1></body></html>'
 _WebView2_NavigateToString($aWebView, $sHTML)
+; Block until the page finished loading (see _WebView2_WaitForNavigation)
+_WebView2_WaitForNavigation($aWebView)
 ```
+
+---
+
+### _WebView2_WaitForNavigation
+
+Waits synchronously until the current or next navigation completes, while keeping the UI responsive (Windows messages are pumped). Use it after `_WebView2_Navigate` / `_WebView2_NavigateToString` or together with `_WebView2_CapturePreview` so a screenshot reliably shows the fully rendered page.
+
+```autoit
+_WebView2_Navigate($aWebView, "https://github.com")
+If _WebView2_WaitForNavigation($aWebView, 30000) Then
+    ConsoleWrite("Page loaded" & @CRLF)
+Else
+    ConsoleWrite("Load failed (error " & @error & ")" & @CRLF)
+EndIf
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $aWebView | Array | WebView2 handle array (or raw ICoreWebView2 pointer) |
+| $iTimeout | Number | Maximum wait time in ms (default 30000) |
+
+**Return Value:**
+- `True` - Navigation finished successfully
+- `False` and `@error`:
+  - 1 - Invalid WebView2 input
+  - 2 - Navigation event handler could not be registered
+  - 3 - Timeout waiting for the navigation to complete
+  - 4 - Navigation completed with a failure (e.g. bad URL)
+
+**Notes:**
+- Requires no helper DLL - the handler is AutoIt-native, same technique as `_WebView2_CapturePreview`
+- Requires AutoIt 3.3.16.1+ (uses `IsPtr`)
+- For multiple WebView2 instances, the completion state is shared (last completed navigation wins)
+
+---
+
+### _WebView2_NavigateAndWait
+
+Navigates to a URL and blocks until the page finished loading - the synchronous one-call version of `_WebView2_Navigate` + `_WebView2_WaitForNavigation`. Ideal before `_WebView2_CapturePreview`.
+
+```autoit
+If _WebView2_NavigateAndWait($aWebView, "https://github.com") Then
+    _WebView2_CapturePreview($aWebView, @ScriptDir & "\page.png")
+EndIf
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|---|---------|
+| $aWebView | Array | WebView2 handle array (or raw ICoreWebView2 pointer) |
+| $sUrl | String | URL to navigate to |
+| $iTimeout | Number | Maximum wait time in ms (default 30000) |
+
+**Return Value:**
+- `True` - Page loaded successfully
+- `False` and `@error` (codes of `_WebView2_Navigate` and `_WebView2_WaitForNavigation`)
 
 ---
 
@@ -537,22 +598,26 @@ Local $bOk = _WebView2_SetMessageCallback($aWebView, "_OnWebMessage")
 
 ### _WebView2_SetNavigationCallback
 
-Sets an AutoIt callback registration for navigation completed events.
+Registers an AutoIt callback for navigation completed events (AutoIt-native handler, no helper DLL required). The callback fires on every completed navigation and receives the success flag.
 
 ```autoit
-Local $bOk = _WebView2_SetNavigationCallback($aWebView, "_OnNavigationCompleted")
+_WebView2_SetNavigationCallback($aWebView, "_OnNavigationCompleted")
+
+Func _OnNavigationCompleted($bSuccess)
+    If $bSuccess Then ConsoleWrite("Navigation completed" & @CRLF)
+EndFunc
 ```
 
 **Parameters:**
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| $aWebView | Array | WebView2 handle array |
+| $aWebView | Array | WebView2 handle array (or raw ICoreWebView2 pointer) |
 | $sFunction | String | Name of the AutoIt callback function; receives a success flag (boolean) |
 
 **Return Value:**
-- `True` - Callback registered
-- `False` - Registration failed
+- `True` - Callback registered and event handler attached
+- `False` - Registration failed (@error 1 invalid input, 2 handler registration failed)
 
 ---
 
