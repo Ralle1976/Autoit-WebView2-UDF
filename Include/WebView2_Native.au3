@@ -3,6 +3,7 @@
 #include <WinAPI.au3>
 #include "WebView2_COM.au3"
 #include "WebView2_Callbacks.au3"
+#include "WebView2_Capture.au3"
 #include "WebView2_Runtime.au3"
 
 ; #INDEX# =======================================================================================================================

@@ -55,6 +55,16 @@ Scans every tracked text file for:
   interlocked reference counting. This is a source-level check, the helper is not
   compiled or executed here.
 
+### 4. UDF surface / docs alignment (`lib/udf-surface-tests.js`)
+
+Keeps the documented API surface and the UDF in sync in both directions:
+
+* every function listed in a `#CURRENT#` block of `Include/*.au3` must appear in the
+  README API tables and have a section in `docs/wiki/API-Reference.md`
+* every function documented in README or wiki must exist as a public `Func` in
+  `Include/*.au3` (no invented documentation)
+* every `Include/*.au3` file must be listed in the README file structure tree
+
 ## Adding tests
 
 Keep tests dependency-free. If a check needs DOM behaviour, extend the shim in

@@ -16,6 +16,7 @@ This UDF enables embedding modern web content into AutoIt3 GUI applications usin
 - **Chromium Engine**: Full HTML5, CSS3, ES6+ support
 - **Modern Framework Support**: React, Vue, Angular compatible
 - **JavaScript Integration**: Polling-based bidirectional communication
+- **Content Capture**: Screenshot of the rendered page via `_WebView2_CapturePreview` (PNG/JPEG)
 - **Developer Tools**: Chrome DevTools (F12) for debugging
 - **GPU Acceleration**: Hardware-accelerated rendering
 - **Multiple Instances**: Support for multiple WebView2 controls
@@ -134,6 +135,7 @@ WebView2-UDF/
 │   ├── WebView2_Native.au3       ; Native COM implementation
 │   ├── WebView2_Runtime.au3      ; Runtime detection/installation
 │   ├── WebView2_Callbacks.au3    ; COM callback handlers
+│   ├── WebView2_Capture.au3      ; PNG/JPEG capture of rendered content
 │   └── WebView2_COM.au3          ; COM interface definitions
 │
 ├── src/                          ; C source of the helper DLL
@@ -197,6 +199,7 @@ WebView2-UDF/
 │
 └── Examples/                     ; Basic examples
     ├── Example_NativeWebView2_Basic.au3
+    ├── Example_CapturePreview.au3
     └── Example_RuntimeCheck.au3
 ```
 
@@ -241,11 +244,16 @@ _WebView2_Close($aWebView)
 | `_WebView2Runtime_GetVersion()` | Get installed Runtime version |
 | `_WebView2Runtime_IsInstalled()` | Check if Runtime is installed |
 | `_WebView2Runtime_CheckAndPromptInstall()` | Check and prompt for installation |
+| `_WebView2Runtime_DownloadAndInstall()` | Download and install the Runtime (bootstrapper ~2 MB, online / standalone ~150 MB, offline) |
+| `_WebView2Runtime_GetBootstrapperURL()` | Get the Evergreen Bootstrapper download URL |
+| `_WebView2Runtime_GetStandaloneURL()` | Get the Evergreen Standalone installer download URL |
 
 ### Core Functions (WebView2_Native.au3)
 
 | Function | Description |
 |----------|-------------|
+| `_WebView2_GetLoaderDll()` | Find and load WebView2Loader.dll (x86/x64 aware) |
+| `_WebView2_IsRuntimeInstalled()` | Check if the WebView2 Runtime is installed |
 | `_WebView2_Create()` | Create WebView2 instance |
 | `_WebView2_Navigate()` | Navigate to URL |
 | `_WebView2_NavigateToString()` | Load HTML from string |
@@ -256,12 +264,23 @@ _WebView2_Close($aWebView)
 | `_WebView2_GoBack()` | Navigate back |
 | `_WebView2_GoForward()` | Navigate forward |
 | `_WebView2_Reload()` | Reload page |
+| `_WebView2_Stop()` | Stop the current navigation |
 | `_WebView2_OpenDevTools()` | Open Chrome DevTools |
+| `_WebView2_PostMessage()` | Send a message to JavaScript (`window.chrome.webview.postMessage`) |
+| `_WebView2_SetMessageCallback()` | Set callback for web messages from JavaScript |
+| `_WebView2_SetNavigationCallback()` | Set callback for navigation completed events |
 | `_WebView2_SetZoomFactor()` | Set zoom level |
+| `_WebView2_GetZoomFactor()` | Get the current zoom level |
 | `_WebView2_SetBounds()` | Set control bounds |
 | `_WebView2_Close()` | Close WebView2 instance |
 | `_WebView2_JsonEscape()` | Escape text for a JS/JSON string literal |
 | `_WebView2_JsonQuote()` | Escape and quote text as a JS/JSON string literal |
+
+### Content Capture (WebView2_Capture.au3, included by WebView2_Native.au3)
+
+| Function | Description |
+|----------|-------------|
+| `_WebView2_CapturePreview()` | Capture the rendered page into a PNG or JPEG image file |
 
 ## JavaScript-AutoIt Communication
 

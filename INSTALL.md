@@ -52,6 +52,7 @@ Include/
     WebView2_Native.au3       ; Native COM implementation
     WebView2_Runtime.au3      ; Runtime detection/installation
     WebView2_Callbacks.au3    ; COM callback handlers
+    WebView2_Capture.au3      ; PNG/JPEG capture of rendered content
     WebView2_COM.au3          ; COM interface definitions
 
 bin/
@@ -211,6 +212,7 @@ When distributing your application:
 - [ ] Include WebView2_Native.au3
 - [ ] Include WebView2_Runtime.au3
 - [ ] Include WebView2_Callbacks.au3
+- [ ] Include WebView2_Capture.au3
 - [ ] Include WebView2_COM.au3
 - [ ] Include WebView2Loader_x64.dll and WebView2Loader_x86.dll
 - [ ] Include WebView2Helper_x64.dll and WebView2Helper_x86.dll

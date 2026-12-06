@@ -47,6 +47,7 @@ Global Const $sIID_ICoreWebView2ContentLoadingEventHandler = "{364471E7-F2BE-491
 
 ; Script/Message Handler Interfaces
 Global Const $sIID_ICoreWebView2ExecuteScriptCompletedHandler = "{49511172-CC67-4BCA-9923-137112F4C4CC}"
+Global Const $sIID_ICoreWebView2CapturePreviewCompletedHandler = "{697E05E9-3D8F-45FA-96F4-8FFE1EDEDAF5}"
 Global Const $sIID_ICoreWebView2WebMessageReceivedEventHandler = "{57213F19-00E6-49FA-8E07-898EA01ECBD2}"
 Global Const $sIID_ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler = "{B99369F3-9B11-47B5-BC6F-8E7895FCEA17}"
 
