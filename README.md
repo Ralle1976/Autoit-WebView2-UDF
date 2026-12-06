@@ -123,7 +123,7 @@ See [INSTALL.md](INSTALL.md) for detailed instructions.
 **Quick Steps:**
 1. Install WebView2 Runtime (if not present)
 2. Copy Include folder to your project
-3. Copy DLLs from `bin/` to your script directory (or use relative paths)
+3. Copy the DLLs from `bin/` into that `Include/` folder (a `bin/` folder or the script directory works as well)
 4. Test with example scripts
 
 ## File Structure
@@ -188,7 +188,10 @@ WebView2-UDF/
 │   └── lib/
 │
 ├── scripts/                      ; Repository tooling
-│   └── check_public_hygiene.py   ; Zero-leak scan for public releases
+│   ├── check_public_hygiene.py   ; Zero-leak scan for public releases
+│   ├── check_protocol.py         ; VTable/struct/DllCall check against WebView2 SDK
+│   ├── run_checks.py             ; Combined hygiene, protocol, JS and Au3Check runner
+│   └── webview2_sdk.py           ; WebView2.h parser for SDK nupkg
 │
 ├── docs/                         ; Manual and wiki
 │
@@ -318,7 +321,7 @@ See [Examples/Example_NativeWebView2_Basic.au3](Examples/Example_NativeWebView2_
 | Problem | Solution |
 |---------|----------|
 | Runtime not installed | Use `_WebView2Runtime_CheckAndPromptInstall()` |
-| WebView2Loader.dll not found | Check `bin/` folder or copy DLLs to script directory |
+| WebView2Loader.dll not found | Put the DLLs in the script directory or in a `bin/` or `Include/` folder (see [INSTALL.md](INSTALL.md)) |
 | Controller creation timeout | Ensure callback handles are global variables |
 | JavaScript communication fails | Use polling method with `getPendingAction()` |
 | Modern website doesn't render | Verify Runtime is installed and up-to-date |
@@ -328,6 +331,7 @@ See [Examples/Example_NativeWebView2_Basic.au3](Examples/Example_NativeWebView2_
 The repository ships a deterministic, fully offline test suite (Node.js, no dependencies):
 
 ```bash
+python scripts/run_checks.py
 node tests/run-tests.js
 ```
 

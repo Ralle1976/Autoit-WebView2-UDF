@@ -275,10 +275,11 @@ static ULONG __stdcall MsgHandler_Release(WebMessageHandler* pThis) {
 
 static HRESULT __stdcall MsgHandler_Invoke(WebMessageHandler* pThis, void* pSender, void* pArgs) {
     if (pArgs != NULL) {
-        /* VTable: 3=get_Source, 4=get_WebMessageAsJson, 5=TryGetWebMessageAsString */
         void*** pArgsVT = (void***)pArgs;
         LPWSTR pMessage = NULL;
-        HRESULT hr = ((HRESULT (__stdcall *)(void*, LPWSTR*))(*pArgsVT)[4])(pArgs, &pMessage);
+        /* Prefer the plain string so postMessage("text") is not delivered JSON-quoted */
+        /* TryGetWebMessageAsString is at VTable index 5 */
+        HRESULT hr = ((HRESULT (__stdcall *)(void*, LPWSTR*))(*pArgsVT)[5])(pArgs, &pMessage);
 
         if (SUCCEEDED(hr) && pMessage != NULL) {
             EnterCriticalSection(&g_cs);
@@ -286,8 +287,9 @@ static HRESULT __stdcall MsgHandler_Invoke(WebMessageHandler* pThis, void* pSend
             LeaveCriticalSection(&g_cs);
             CoTaskMemFree(pMessage);
         } else {
-            /* Fall back to the plain string accessor */
-            hr = ((HRESULT (__stdcall *)(void*, LPWSTR*))(*pArgsVT)[5])(pArgs, &pMessage);
+            /* Not a string payload: deliver it as JSON instead */
+            /* get_WebMessageAsJson is at VTable index 4 */
+            hr = ((HRESULT (__stdcall *)(void*, LPWSTR*))(*pArgsVT)[4])(pArgs, &pMessage);
             if (SUCCEEDED(hr) && pMessage != NULL) {
                 EnterCriticalSection(&g_cs);
                 wcsncpy_s(g_szLastMessage, 32768, pMessage, _TRUNCATE);

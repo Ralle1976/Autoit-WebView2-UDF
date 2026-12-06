@@ -470,7 +470,7 @@ Func _UpdateJS($sFunc, $sArg)
         _WebView2_ExecuteScriptAsync($aWebView, $sFunc & "();")
     Else
         _WebView2_ExecuteScriptAsync($aWebView, $sFunc & "(" & $sArg & ");")
-    End If
+    EndIf
 EndFunc
 
 Func _JSEscape($s)

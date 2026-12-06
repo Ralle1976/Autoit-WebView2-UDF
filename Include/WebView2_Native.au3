@@ -88,8 +88,8 @@ Func _WebView2_GetLoaderDll($sPath = "")
     Local $sArchAlt = @AutoItX64 ? "_x64" : ""  ; Alternative naming
 
     ; Search paths for WebView2Loader.dll - try architecture-specific first
-    ; Supports: ScriptDir, bin/, ../bin/, ../../bin/, ../../../bin/ (for Extensions)
-    Local $aPaths[16] = [ _
+    ; Supports: ScriptDir, bin/, ../bin/, ../../bin/, ../../../bin/ (for Extensions), Include/, ../Include/
+    Local $aPaths[20] = [ _
         $sPath, _
         @ScriptDir & "\WebView2Loader" & $sArch & ".dll", _
         @ScriptDir & "\WebView2Loader" & $sArchAlt & ".dll", _
@@ -102,6 +102,10 @@ Func _WebView2_GetLoaderDll($sPath = "")
         @ScriptDir & "\..\..\bin\WebView2Loader.dll", _
         @ScriptDir & "\..\..\..\bin\WebView2Loader" & $sArch & ".dll", _
         @ScriptDir & "\..\..\..\bin\WebView2Loader.dll", _
+        @ScriptDir & "\Include\WebView2Loader" & $sArch & ".dll", _
+        @ScriptDir & "\Include\WebView2Loader.dll", _
+        @ScriptDir & "\..\Include\WebView2Loader" & $sArch & ".dll", _
+        @ScriptDir & "\..\Include\WebView2Loader.dll", _
         @SystemDir & "\WebView2Loader.dll", _
         @WindowsDir & "\System32\WebView2Loader.dll", _
         @WindowsDir & "\SysWOW64\WebView2Loader.dll", _
@@ -972,8 +976,16 @@ Func _WebView2_SetBoundsInternal($pController, $iLeft, $iTop, $iWidth, $iHeight)
     DllStructSetData($tRect, "right", $iLeft + $iWidth)
     DllStructSetData($tRect, "bottom", $iTop + $iHeight)
 
-    ; Call put_Bounds(rect) - on x64 pass struct pointer
-    Local $aResult = DllCallAddress("long", $pPutBounds, "ptr", $pController, "struct*", $tRect)
+    ; Call put_Bounds(rect) - the RECT is passed by value:
+    ; x64 expects a pointer to it, x86 expects the four LONGs pushed individually
+    Local $aResult
+    If @AutoItX64 Then
+        $aResult = DllCallAddress("long", $pPutBounds, "ptr", $pController, "struct*", $tRect)
+    Else
+        $aResult = DllCallAddress("long", $pPutBounds, "ptr", $pController, _
+            "long", DllStructGetData($tRect, "left"), "long", DllStructGetData($tRect, "top"), _
+            "long", DllStructGetData($tRect, "right"), "long", DllStructGetData($tRect, "bottom"))
+    EndIf
 
     If @error Or $aResult[0] <> $WV2_S_OK Then
         Return SetError(2, $aResult[0], False)

@@ -26,6 +26,9 @@ src/build64/
 .vscode/
 *.au3.bak
 
+# Python
+__pycache__/
+
 # SQLite Datenbanken (Testdaten)
 *.db
 *.sqlite

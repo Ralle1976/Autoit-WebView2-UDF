@@ -13,10 +13,12 @@ Contributions are welcome when kept focused, verifiable, and clean.
 4. **Verify before opening a PR:**
    - Include reproduction steps or test verification for bug fixes and new behavior.
    - Follow the existing code style and formatting in the touched files.
-   - Run the repository hygiene check and ensure it passes with `0 findings`:
+   - Run the repository hygiene and protocol checks before opening a PR:
      ```bash
-     python scripts/check_public_hygiene.py
+     python scripts/run_checks.py
+     node tests/run-tests.js
      ```
+   - `check_protocol.py` compares the vtable indices, window message IDs, and `DllCall` signatures of `src/WebView2Helper.c` and the UDF against `WebView2.h` in `bin/webview2.nupkg`. If you modify `src/WebView2Helper.c`, rebuild the DLLs in `bin/` (`src\build_helper.bat`) and commit them together with the source change.
 
 ## Review Gate
 
