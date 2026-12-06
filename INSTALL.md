@@ -5,9 +5,9 @@ This guide covers the setup of the WebView2 UDF for AutoIt3 using the native COM
 ## System Requirements
 
 **Operating System:**
-- Windows 7 SP1 or later (32-bit or 64-bit)
-- Windows Server 2008 R2 or later
-- Recommended: Windows 10/11 (WebView2 Runtime pre-installed)
+- Windows 10/11 recommended (WebView2 Runtime pre-installed; Microsoft has ended
+  WebView2 Runtime support for Windows 7/8/8.1 and Windows Server 2008 R2)
+- Windows Server 2016 or later
 
 **AutoIt:**
 - AutoIt v3.3.16.1 or higher
@@ -218,7 +218,7 @@ When distributing your application:
 - [ ] Include WebView2Helper_x64.dll and WebView2Helper_x86.dll
 - [ ] Visual C++ 2015-2022 Redistributable installed on target machine (the helper DLLs need `VCRUNTIME140.dll`)
 - [ ] Add Runtime check on application startup
-- [ ] Test on Windows 7, 10, and 11
+- [ ] Test on Windows 10 and 11
 - [ ] Handle missing Runtime gracefully
 - [ ] Verify user data folder has write permissions
 

@@ -20,6 +20,18 @@ All notable changes to the WebView2 UDF are documented here.
   captures PNG and JPEG and writes a PASS/FAIL report plus screenshots into an
   output directory (`Exit 0` only when every check passed).
 
+### Fixed
+
+- README extension snippets: `_WV2React_CreateComponent` example used swapped
+  arguments (id/type) and the `_WV2Anim_Animate` example passed a string
+  instead of a properties array plus a non-existent easing constant — both
+  snippets are now copy-paste-correct (found through a context-blind buyer
+  review of the README).
+- README/INSTALL/wiki FAQ listed Windows 7/8.1 as supported although Microsoft
+  has ended WebView2 Runtime support for them; the docs now say so explicitly.
+- `Example_LiveSmoke.au3` accessed the WebView2 array via subscript in a
+  failure path where creation had returned a scalar 0.
+
 - `_WebView2_WaitForNavigation($vWebView2 [, $iTimeout])`: wait synchronously
   until the current navigation completes. Returns the navigation success flag;
   pumps messages so COM events fire on the UI thread.

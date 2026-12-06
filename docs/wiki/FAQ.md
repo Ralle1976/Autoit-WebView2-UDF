@@ -22,11 +22,11 @@ WebView2 is a Microsoft control that embeds web technologies (HTML, CSS, JavaScr
 
 ### What Windows versions are supported?
 
-- Windows 7 SP1 ✅ (requires Runtime install)
-- Windows 8.1 ✅ (requires Runtime install)
 - Windows 10 ✅ (Runtime usually pre-installed)
 - Windows 11 ✅ (Runtime pre-installed)
 - Windows Server 2016+ ✅ (may require Runtime install)
+- Windows 7 SP1 / 8.1 ⚠️ Microsoft has ended WebView2 Runtime support for these
+  systems; the Runtime may still install but receives no updates or security fixes
 
 ### Is WebView2 free to use?
 
@@ -146,7 +146,8 @@ YourApp/
 ### Do users need to install the WebView2 Runtime?
 
 - **Windows 10/11**: Usually pre-installed
-- **Windows 7/8.1**: Must be installed
+- **Windows 7/8.1**: Microsoft has ended WebView2 Runtime support there; an
+  installed Runtime receives no updates or security fixes
 
 Use `_WebView2Runtime_CheckAndPromptInstall()` to handle this automatically.
 

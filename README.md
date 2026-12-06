@@ -28,7 +28,7 @@ This UDF enables embedding modern web content into AutoIt3 GUI applications usin
 
 ### WV2React Framework (27 UI Components)
 
-A powerful extension providing **27 ready-to-use UI components** with **Dual-Mode Rendering**:
+A powerful extension providing **29 ready-to-use UI components** with **Dual-Mode Rendering**:
 
 | Render Mode | Description | Overhead |
 |-------------|-------------|----------|
@@ -40,7 +40,7 @@ A powerful extension providing **27 ready-to-use UI components** with **Dual-Mod
 - **Extended (5)**: DatePicker, TimePicker, ColorPicker, Slider, FileUpload
 - **Navigation (4)**: Tabs, Breadcrumb, Pagination, Stepper
 - **Feedback (5)**: Alert, Progress, Spinner, Toast, Modal
-- **Display (6)**: Badge, Avatar, Tag, Divider, StatCard, Accordion
+- **Display (8)**: Badge, Avatar, Tag, Divider, StatCard, Accordion, Chart, TreeView
 
 **Quick Example:**
 ```autoit
@@ -54,7 +54,7 @@ $oWebView = _WV2React_Init($hGUI, 0, 0, 800, 600, "light", "#3B82F6", "react")
 
 ; Create a button
 Local $aOptions[2] = ["text", "Click me!"]
-_WV2React_CreateComponent("btn1", "button", $aOptions)
+_WV2React_CreateComponent("button", "btn1", $aOptions)
 ```
 
 See [ReactFramework/README.md](ReactFramework/README.md) for full documentation.
@@ -99,7 +99,9 @@ Powerful animations with Anime.js:
 #include "Extensions\WV2_Animation\Include\WV2_Animation.au3"
 
 $aWebView = _WV2Anim_Init($hGUI, 0, 0, 800, 600)
-_WV2Anim_Animate(".box", "translateX", 250, 1000, $WV2ANIM_EASE_OUT_ELASTIC)
+
+Local $aProps[2] = ["translateX", 250]
+_WV2Anim_Animate(".box", $aProps, 1000, $WV2ANIM_EASE_OUTELASTIC)
 ```
 
 See [Extensions/WV2_Animation/](Extensions/WV2_Animation/) for details.
@@ -109,7 +111,7 @@ See [Extensions/WV2_Animation/](Extensions/WV2_Animation/) for details.
 ## Requirements
 
 **System:**
-- Windows 7 SP1 or later (Windows 10/11 recommended)
+- Windows 10/11 recommended (Microsoft has ended WebView2 Runtime support for Windows 7/8)
 - AutoIt v3.3.16.1 or higher
 
 **WebView2 Runtime:**

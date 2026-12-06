@@ -104,7 +104,7 @@ If @error = 0 Then
 EndIf
 
 ; --- Capture the rendered page ------------------------------------------------
-If @error = 0 Or $g_aWV2[2] <> 0 Then
+If IsArray($g_aWV2) Then
     Local $sPngPath = $g_sOutDir & "\smoke-render.png"
     Local $sJpgPath = $g_sOutDir & "\smoke-render.jpg"
     _WebView2_CapturePreview($g_aWV2, $sPngPath, $COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG)

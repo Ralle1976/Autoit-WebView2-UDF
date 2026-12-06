@@ -12,8 +12,8 @@ This guide covers the complete setup of the WebView2 UDF for AutoIt3.
 |----|---------|-------|
 | Windows 11 | ✅ Full | WebView2 pre-installed |
 | Windows 10 | ✅ Full | WebView2 usually pre-installed |
-| Windows 8.1 | ✅ Supported | Manual Runtime install required |
-| Windows 7 SP1 | ✅ Supported | Manual Runtime install required |
+| Windows 8.1 | ⚠️ Runtime support ended by Microsoft | No updates or security fixes |
+| Windows 7 SP1 | ⚠️ Runtime support ended by Microsoft | No updates or security fixes |
 | Windows Server 2019+ | ✅ Supported | Manual Runtime install may be required |
 
 ### Software Requirements
