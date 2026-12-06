@@ -25,7 +25,9 @@ Global $__g_pWV2_PendingEnvironment = 0
 Global $__g_pWV2_PendingController = 0
 Global $__g_pWV2_PendingWebView2 = 0
 Global $__g_sWV2_PendingScriptResult = ""
+Global $__g_iWV2_CaptureResult = 0
 Global $__g_bWV2_NavigationSuccess = False
+Global $__g_bWV2_NavigationComplete = False
 Global $__g_sWV2_LastWebMessage = ""
 Global $__g_sWV2_DocumentTitle = ""
 Global $__g_bWV2_IsLoading = False
@@ -34,6 +36,7 @@ Global $__g_bWV2_IsLoading = False
 Global $__g_bWV2_EnvironmentReady = False
 Global $__g_bWV2_ControllerReady = False
 Global $__g_bWV2_ScriptComplete = False
+Global $__g_bWV2_CaptureComplete = False
 
 ; Event callback functions (user-defined)
 Global $__g_fWV2_OnEnvironmentCreated = 0
@@ -433,6 +436,35 @@ Func _WV2CB_WaitForScript($iTimeout = 5000)
 EndFunc
 
 ; #FUNCTION# ====================================================================================================================
+; Name ..........: _WV2CB_WaitForCapture
+; Description ...: Wait for a CapturePreview operation to complete
+; Syntax ........: _WV2CB_WaitForCapture([$iTimeout = 10000])
+; Parameters ....: $iTimeout - [optional] Timeout in milliseconds. Default is 10000.
+; Return values .: Success - True
+;                  Failure - False and sets @error (1 = timeout)
+; Author ........: Ralle1976
+; ===============================================================================================================================
+Func _WV2CB_WaitForCapture($iTimeout = 10000)
+    Local $hTimer = TimerInit()
+    Local $tMSG = DllStructCreate("hwnd hWnd;uint message;wparam wParam;lparam lParam;dword time;int pt[2]")
+
+    While Not $__g_bWV2_CaptureComplete
+        ; Pump Windows messages so the completed handler can fire on the UI thread
+        While _WV2CB_PeekMessage($tMSG, 0, 0, 0, 1)
+            _WV2CB_TranslateMessage($tMSG)
+            _WV2CB_DispatchMessage($tMSG)
+        WEnd
+
+        Sleep(10)
+        If TimerDiff($hTimer) > $iTimeout Then
+            Return SetError(1, 0, False)
+        EndIf
+    WEnd
+
+    Return True
+EndFunc
+
+; #FUNCTION# ====================================================================================================================
 ; Name ..........: _WV2CB_GetLastWebMessage
 ; Description ...: Get the last received web message
 ; Syntax ........: _WV2CB_GetLastWebMessage()
@@ -480,13 +512,16 @@ Func _WV2CB_ResetState()
     $__g_pWV2_PendingController = 0
     $__g_pWV2_PendingWebView2 = 0
     $__g_sWV2_PendingScriptResult = ""
+    $__g_iWV2_CaptureResult = 0
     $__g_bWV2_NavigationSuccess = False
+    $__g_bWV2_NavigationComplete = False
     $__g_sWV2_LastWebMessage = ""
     $__g_sWV2_DocumentTitle = ""
     $__g_bWV2_IsLoading = False
     $__g_bWV2_EnvironmentReady = False
     $__g_bWV2_ControllerReady = False
     $__g_bWV2_ScriptComplete = False
+    $__g_bWV2_CaptureComplete = False
 EndFunc
 
 ; #FUNCTION# ====================================================================================================================
@@ -564,6 +599,21 @@ Global $__g_hWV2_CB_Script_QI = 0
 Global $__g_hWV2_CB_Script_AddRef = 0
 Global $__g_hWV2_CB_Script_Release = 0
 Global $__g_hWV2_CB_Script_Invoke = 0
+; Capture Preview Handler
+Global $__g_hWV2_CB_Capture_QI = 0
+Global $__g_hWV2_CB_Capture_AddRef = 0
+Global $__g_hWV2_CB_Capture_Release = 0
+Global $__g_hWV2_CB_Capture_Invoke = 0
+Global $__g_tWV2_VT_CaptureHandler = 0
+Global $__g_tWV2_CaptureHandler = 0
+; Navigation Completed Event Handler
+Global $__g_hWV2_CB_NavComplete_QI = 0
+Global $__g_hWV2_CB_NavComplete_AddRef = 0
+Global $__g_hWV2_CB_NavComplete_Release = 0
+Global $__g_hWV2_CB_NavComplete_Invoke = 0
+Global $__g_tWV2_VT_NavCompleteHandler = 0
+Global $__g_tWV2_NavCompleteHandler = 0
+Global $__g_pWV2_NavigationEventOn = 0 ; WebView2 pointer the navigation event is registered on
 
 ; IUnknown Implementation
 Func __WV2CB_QueryInterface($pSelf, $pRIID, $ppvObject)
@@ -619,6 +669,12 @@ Func __WV2CB_ExecuteScriptCompleted_Invoke($pSelf, $hResult, $pResultJson)
         ConsoleWrite("[WebView2] Script execution failed with code: " & $hResult & @CRLF)
     EndIf
     $__g_bWV2_ScriptComplete = True
+    Return $WV2_S_OK
+EndFunc
+
+Func __WV2CB_CapturePreviewCompleted_Invoke($pSelf, $hResult)
+    $__g_iWV2_CaptureResult = $hResult
+    $__g_bWV2_CaptureComplete = True
     Return $WV2_S_OK
 EndFunc
 
@@ -722,6 +778,151 @@ Func _WV2CB_CreateExecuteScriptHandler_AutoIt()
 
     ConsoleWrite("[WebView2] Created ExecuteScript handler at: " & DllStructGetPtr($__g_tWV2_ExecuteScriptHandler) & @CRLF)
     Return DllStructGetPtr($__g_tWV2_ExecuteScriptHandler)
+EndFunc
+
+; #FUNCTION# ====================================================================================================================
+; Name ..........: _WV2CB_CreateCapturePreviewHandler
+; Description ...: Create the CapturePreview completed handler (ICoreWebView2CapturePreviewCompletedHandler)
+; Syntax ........: _WV2CB_CreateCapturePreviewHandler()
+; Parameters ....: None
+; Return values .: Success - Pointer to handler object
+;                  Failure - 0 and sets @error
+; Author ........: Ralle1976
+; Remarks .......: The handler reports the HRESULT of the capture via $__g_iWV2_CaptureResult
+;                  and signals completion through $__g_bWV2_CaptureComplete. One capture
+;                  operation may be in flight at a time (shared handler object).
+; ===============================================================================================================================
+Func _WV2CB_CreateCapturePreviewHandler()
+    ; Return existing handler if already created (reuse to avoid memory leaks)
+    If IsDllStruct($__g_tWV2_CaptureHandler) Then
+        Local $pExisting = DllStructGetPtr($__g_tWV2_CaptureHandler)
+        If $pExisting <> 0 Then
+            Return $pExisting
+        EndIf
+    EndIf
+
+    ; Register callbacks - store in GLOBAL variables so they persist!
+    $__g_hWV2_CB_Capture_QI = DllCallbackRegister("__WV2CB_QueryInterface", "long", "ptr;ptr;ptr*")
+    $__g_hWV2_CB_Capture_AddRef = DllCallbackRegister("__WV2CB_AddRef", "ulong", "ptr")
+    $__g_hWV2_CB_Capture_Release = DllCallbackRegister("__WV2CB_Release", "ulong", "ptr")
+    $__g_hWV2_CB_Capture_Invoke = DllCallbackRegister("__WV2CB_CapturePreviewCompleted_Invoke", "long", "ptr;long")
+
+    If @error Then
+        ConsoleWrite("[WebView2] ERROR: Failed to register CapturePreview callbacks!" & @CRLF)
+        Return SetError(1, 0, 0)
+    EndIf
+
+    $__g_tWV2_VT_CaptureHandler = DllStructCreate("ptr[4]")
+    DllStructSetData($__g_tWV2_VT_CaptureHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_Capture_QI), 1)
+    DllStructSetData($__g_tWV2_VT_CaptureHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_Capture_AddRef), 2)
+    DllStructSetData($__g_tWV2_VT_CaptureHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_Capture_Release), 3)
+    DllStructSetData($__g_tWV2_VT_CaptureHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_Capture_Invoke), 4)
+
+    $__g_tWV2_CaptureHandler = DllStructCreate("ptr")
+    DllStructSetData($__g_tWV2_CaptureHandler, 1, DllStructGetPtr($__g_tWV2_VT_CaptureHandler))
+
+    ConsoleWrite("[WebView2] Created CapturePreview handler at: " & DllStructGetPtr($__g_tWV2_CaptureHandler) & @CRLF)
+    Return DllStructGetPtr($__g_tWV2_CaptureHandler)
+EndFunc
+
+; #FUNCTION# ====================================================================================================================
+; Name ..........: __WV2CB_NavigationCompleted_Invoke
+; Description ...: Internal Invoke for the ICoreWebView2NavigationCompletedEventHandler
+;                   - reads get_IsSuccess from the event args
+;                   - updates $__g_bWV2_NavigationSuccess / $__g_bWV2_NavigationComplete
+;                   - calls the user callback registered via _WebView2_SetNavigationCallback
+; ===============================================================================================================================
+Func __WV2CB_NavigationCompleted_Invoke($pSelf, $hResult, $pArgs)
+    Local $bSuccess = ($hResult = $WV2_S_OK)
+    If $pArgs <> 0 Then
+        Local $tArgsVTable = DllStructCreate("ptr", $pArgs)
+        Local $pArgsVTable = DllStructGetData($tArgsVTable, 1)
+        Local $tArgsMethods = DllStructCreate("ptr[6]", $pArgsVTable)
+        ; get_IsSuccess is at index 3
+        Local $pGetIsSuccess = DllStructGetData($tArgsMethods, 1, 4)
+        Local $aResult = DllCallAddress("long", $pGetIsSuccess, "ptr", $pArgs, "int*", 0)
+        If Not @error And $aResult[0] = $WV2_S_OK Then $bSuccess = ($aResult[2] <> 0)
+    EndIf
+
+    $__g_bWV2_NavigationSuccess = $bSuccess
+    $__g_bWV2_NavigationComplete = True
+    ; IsString guard: AutoIt coerces non-numeric strings to 0 in numeric
+    ; comparisons, so "<> 0" would skip a registered callback name
+    If IsString($__g_fWV2_OnNavigationCompleted) And $__g_fWV2_OnNavigationCompleted <> "" Then _
+        Call($__g_fWV2_OnNavigationCompleted, $bSuccess)
+    Return $WV2_S_OK
+EndFunc
+
+; #FUNCTION# ====================================================================================================================
+; Name ..........: _WV2CB_CreateNavigationCompletedHandler
+; Description ...: Create the ICoreWebView2NavigationCompletedEventHandler (AutoIt-native,
+;                  no WebView2Helper.dll required - same technique as the CapturePreview handler)
+; Return values .: Success - Pointer to handler object
+;                  Failure - 0 and sets @error
+; Remarks .......: The handler stays alive for the process lifetime because WebView2 keeps a
+;                  reference after add_NavigationCompleted.
+; ===============================================================================================================================
+Func _WV2CB_CreateNavigationCompletedHandler()
+    ; Return existing handler if already created (reuse to avoid memory leaks)
+    If IsDllStruct($__g_tWV2_NavCompleteHandler) Then
+        Local $pExisting = DllStructGetPtr($__g_tWV2_NavCompleteHandler)
+        If $pExisting <> 0 Then
+            Return $pExisting
+        EndIf
+    EndIf
+
+    ; Register callbacks - store in GLOBAL variables so they persist!
+    $__g_hWV2_CB_NavComplete_QI = DllCallbackRegister("__WV2CB_QueryInterface", "long", "ptr;ptr;ptr*")
+    $__g_hWV2_CB_NavComplete_AddRef = DllCallbackRegister("__WV2CB_AddRef", "ulong", "ptr")
+    $__g_hWV2_CB_NavComplete_Release = DllCallbackRegister("__WV2CB_Release", "ulong", "ptr")
+    $__g_hWV2_CB_NavComplete_Invoke = DllCallbackRegister("__WV2CB_NavigationCompleted_Invoke", "long", "ptr;long;ptr")
+
+    If @error Then
+        ConsoleWrite("[WebView2] ERROR: Failed to register NavigationCompleted callbacks!" & @CRLF)
+        Return SetError(1, 0, 0)
+    EndIf
+
+    $__g_tWV2_VT_NavCompleteHandler = DllStructCreate("ptr[4]")
+    DllStructSetData($__g_tWV2_VT_NavCompleteHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_NavComplete_QI), 1)
+    DllStructSetData($__g_tWV2_VT_NavCompleteHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_NavComplete_AddRef), 2)
+    DllStructSetData($__g_tWV2_VT_NavCompleteHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_NavComplete_Release), 3)
+    DllStructSetData($__g_tWV2_VT_NavCompleteHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_NavComplete_Invoke), 4)
+
+    $__g_tWV2_NavCompleteHandler = DllStructCreate("ptr")
+    DllStructSetData($__g_tWV2_NavCompleteHandler, 1, DllStructGetPtr($__g_tWV2_VT_NavCompleteHandler))
+
+    ConsoleWrite("[WebView2] Created NavigationCompleted handler at: " & DllStructGetPtr($__g_tWV2_NavCompleteHandler) & @CRLF)
+    Return DllStructGetPtr($__g_tWV2_NavCompleteHandler)
+EndFunc
+
+; #FUNCTION# ====================================================================================================================
+; Name ..........: _WV2CB_WaitForNavigationComplete
+; Description ...: Wait for a NavigationCompleted event to arrive
+; Syntax ........: _WV2CB_WaitForNavigationComplete([$iTimeout = 30000])
+; Return values .: Success - True
+;                  Failure - False and sets @error (1 = timeout)
+; Remarks .......: Does NOT reset the completion flag - _WebView2_Navigate and
+;                  _WebView2_NavigateToString reset it when the navigation starts, so an
+;                  event that already fired is never missed.
+; ===============================================================================================================================
+Func _WV2CB_WaitForNavigationComplete($iTimeout = 30000)
+    Local $hTimer = TimerInit()
+    Local $tMSG = DllStructCreate("hwnd hWnd;uint message;wparam wParam;lparam lParam;dword time;int pt[2]")
+
+    While Not $__g_bWV2_NavigationComplete
+        ; Pump Windows messages so the event handler can fire on the UI thread
+        While _WV2CB_PeekMessage($tMSG, 0, 0, 0, 1)
+            _WV2CB_TranslateMessage($tMSG)
+            _WV2CB_DispatchMessage($tMSG)
+        WEnd
+
+        Sleep(10)
+        If TimerDiff($hTimer) > $iTimeout Then
+            Return SetError(1, 0, False)
+        EndIf
+    WEnd
+
+    Return True
 EndFunc
 
 ; ===============================================================================================================================

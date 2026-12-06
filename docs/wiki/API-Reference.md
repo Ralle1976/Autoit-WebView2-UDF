@@ -93,9 +93,91 @@ EndIf
 
 ---
 
+### _WebView2Runtime_DownloadAndInstall
+
+Downloads and installs the WebView2 Runtime.
+
+```autoit
+Local $bOk = _WebView2Runtime_DownloadAndInstall([$bSilent [, $bUseBootstrapper]])
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $bSilent | Boolean | (Optional) Install silently without UI. Default: False |
+| $bUseBootstrapper | Boolean | (Optional) Use the small bootstrapper (~2 MB, requires internet) instead of the standalone installer (~150 MB, works offline). Default: True |
+
+**Return Value:**
+- `True` - Installation succeeded
+- `False` - Download or installation failed
+
+---
+
+### _WebView2Runtime_GetBootstrapperURL
+
+Returns the download URL of the Evergreen Bootstrapper installer (~2 MB, requires internet).
+
+```autoit
+Local $sURL = _WebView2Runtime_GetBootstrapperURL()
+```
+
+**Parameters:** None
+
+**Return Value:** Download URL string
+
+---
+
+### _WebView2Runtime_GetStandaloneURL
+
+Returns the download URL of the Evergreen Standalone installer (~150 MB, works offline).
+
+```autoit
+Local $sURL = _WebView2Runtime_GetStandaloneURL()
+```
+
+**Parameters:** None
+
+**Return Value:** Download URL string
+
+---
+
 ## Core Functions (WebView2_Native.au3)
 
 Main functions for creating and controlling WebView2 instances.
+
+### _WebView2_IsRuntimeInstalled
+
+Checks if the WebView2 Runtime is installed.
+
+```autoit
+Local $bInstalled = _WebView2_IsRuntimeInstalled()
+```
+
+**Parameters:** None
+
+**Return Value:**
+- `True` - Runtime is installed
+- `False` - Runtime is missing
+
+---
+
+### _WebView2_GetLoaderDll
+
+Finds and loads WebView2Loader.dll, automatically selecting the x86 or x64
+variant based on the AutoIt architecture.
+
+```autoit
+Local $bOk = _WebView2_GetLoaderDll()
+```
+
+**Parameters:** None
+
+**Return Value:**
+- `True` - DLL loaded successfully
+- `False` - DLL not found (put it in the script directory or in a `bin/` or `Include/` folder)
+
+---
 
 ### _WebView2_Create
 
@@ -188,7 +270,68 @@ _WebView2_NavigateToString($aWebView, $sHTML)
 ```autoit
 Local $sHTML = '<!DOCTYPE html><html><body><h1>Hello World!</h1></body></html>'
 _WebView2_NavigateToString($aWebView, $sHTML)
+; Block until the page finished loading (see _WebView2_WaitForNavigation)
+_WebView2_WaitForNavigation($aWebView)
 ```
+
+---
+
+### _WebView2_WaitForNavigation
+
+Waits synchronously until the current or next navigation completes, while keeping the UI responsive (Windows messages are pumped). Use it after `_WebView2_Navigate` / `_WebView2_NavigateToString` or together with `_WebView2_CapturePreview` so a screenshot reliably shows the fully rendered page.
+
+```autoit
+_WebView2_Navigate($aWebView, "https://github.com")
+If _WebView2_WaitForNavigation($aWebView, 30000) Then
+    ConsoleWrite("Page loaded" & @CRLF)
+Else
+    ConsoleWrite("Load failed (error " & @error & ")" & @CRLF)
+EndIf
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $aWebView | Array | WebView2 handle array (or raw ICoreWebView2 pointer) |
+| $iTimeout | Number | Maximum wait time in ms (default 30000) |
+
+**Return Value:**
+- `True` - Navigation finished successfully
+- `False` and `@error`:
+  - 1 - Invalid WebView2 input
+  - 2 - Navigation event handler could not be registered
+  - 3 - Timeout waiting for the navigation to complete
+  - 4 - Navigation completed with a failure (e.g. bad URL)
+
+**Notes:**
+- Requires no helper DLL - the handler is AutoIt-native, same technique as `_WebView2_CapturePreview`
+- Requires AutoIt 3.3.16.1+ (uses `IsPtr`)
+- For multiple WebView2 instances, the completion state is shared (last completed navigation wins)
+
+---
+
+### _WebView2_NavigateAndWait
+
+Navigates to a URL and blocks until the page finished loading - the synchronous one-call version of `_WebView2_Navigate` + `_WebView2_WaitForNavigation`. Ideal before `_WebView2_CapturePreview`.
+
+```autoit
+If _WebView2_NavigateAndWait($aWebView, "https://github.com") Then
+    _WebView2_CapturePreview($aWebView, @ScriptDir & "\page.png")
+EndIf
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|---|---------|
+| $aWebView | Array | WebView2 handle array (or raw ICoreWebView2 pointer) |
+| $sUrl | String | URL to navigate to |
+| $iTimeout | Number | Maximum wait time in ms (default 30000) |
+
+**Return Value:**
+- `True` - Page loaded successfully
+- `False` and `@error` (codes of `_WebView2_Navigate` and `_WebView2_WaitForNavigation`)
 
 ---
 
@@ -401,6 +544,83 @@ _WebView2_OpenDevTools($aWebView)
 
 ---
 
+### _WebView2_PostMessage
+
+Sends a message to JavaScript via `window.chrome.webview.postMessage`.
+
+```autoit
+_WebView2_PostMessage($aWebView, $sMessage)
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $aWebView | Array | WebView2 handle array |
+| $sMessage | String | Message to send (JSON string for structured data) |
+
+**Return Value:** None
+
+**JavaScript side:**
+```javascript
+window.chrome.webview.addEventListener('messagereceived', function (event) {
+    alert(event.data);
+});
+```
+
+---
+
+### _WebView2_SetMessageCallback
+
+Sets an AutoIt callback registration for web messages sent from JavaScript via
+`window.chrome.webview.postMessage`.
+
+```autoit
+Local $bOk = _WebView2_SetMessageCallback($aWebView, "_OnWebMessage")
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $aWebView | Array | WebView2 handle array |
+| $sFunction | String | Name of the AutoIt callback function; receives the message as parameter |
+
+**Return Value:**
+- `True` - Callback registered
+- `False` - Registration failed
+
+**Notes:**
+- Requires WebView2Helper.dll (from `bin/`)
+- See the JavaScript Communication page for the full pattern
+
+---
+
+### _WebView2_SetNavigationCallback
+
+Registers an AutoIt callback for navigation completed events (AutoIt-native handler, no helper DLL required). The callback fires on every completed navigation and receives the success flag.
+
+```autoit
+_WebView2_SetNavigationCallback($aWebView, "_OnNavigationCompleted")
+
+Func _OnNavigationCompleted($bSuccess)
+    If $bSuccess Then ConsoleWrite("Navigation completed" & @CRLF)
+EndFunc
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $aWebView | Array | WebView2 handle array (or raw ICoreWebView2 pointer) |
+| $sFunction | String | Name of the AutoIt callback function; receives a success flag (boolean) |
+
+**Return Value:**
+- `True` - Callback registered and event handler attached
+- `False` - Registration failed (@error 1 invalid input, 2 handler registration failed)
+
+---
+
 ### _WebView2_SetZoomFactor
 
 Sets the zoom level.
@@ -423,6 +643,24 @@ _WebView2_SetZoomFactor($aWebView, $fZoom)
 _WebView2_SetZoomFactor($aWebView, 1.5)  ; 150% zoom
 _WebView2_SetZoomFactor($aWebView, 0.75) ; 75% zoom
 ```
+
+---
+
+### _WebView2_GetZoomFactor
+
+Returns the current zoom level.
+
+```autoit
+Local $fZoom = _WebView2_GetZoomFactor($aWebView)
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $aWebView | Array | WebView2 handle array |
+
+**Return Value:** Zoom factor as float (1.0 = 100%)
 
 ---
 
@@ -484,6 +722,101 @@ WEnd
 
 _WebView2_Close($aWebView)
 GUIDelete($hGUI)
+```
+
+---
+
+## Content Capture (WebView2_Capture.au3)
+
+Functions for capturing the rendered page content. The file is included by
+`WebView2_Native.au3`, so including the native UDF is enough.
+
+### _WebView2_CapturePreview
+
+Captures the currently rendered web content into an image file.
+
+```autoit
+#include "Include\WebView2_Native.au3"
+Local $bOk = _WebView2_CapturePreview($aWebView, "screenshot.png")
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $vWebView2 | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
+| $sFilePath | String | Target image file (.png / .jpg as chosen by $iFormat) |
+| $iFormat | Integer | (Optional) `$COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG` (default) or `$COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG` |
+| $iTimeout | Integer | (Optional) Maximum wait in ms for the capture to complete. Default: 10000 |
+
+**Return Value:**
+- Success: `True`, the file contains the image
+- Failure: `False` with @error:
+  - 1 = Invalid input (@extended: 1 unknown format, 2 empty path, 3 no WebView2 pointer)
+  - 2 = Capture handler could not be created
+  - 3 = COM/OLE call failed (@extended: 2 stream creation, 3 HGLOBAL lookup)
+  - 4 = Capture did not complete within $iTimeout
+  - 5 = Capture completed with an error HRESULT (@extended = HRESULT)
+  - 6 = Captured image data is empty or corrupt
+  - 7 = Target file could not be written
+
+**Notes:**
+- Only one capture can run at a time (shared handler singleton)
+- The capture shows exactly what the control currently renders
+- Requires the WebView2 Runtime; no helper DLL is needed
+
+**Example:**
+```autoit
+; PNG (default)
+_WebView2_CapturePreview($aWebView, @ScriptDir & "\page.png")
+
+; JPEG with 5 s timeout
+_WebView2_CapturePreview($aWebView, @ScriptDir & "\page.jpg", _
+    $COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG, 5000)
+```
+
+---
+
+### _WebView2_JsonEscape
+
+Escapes a string for use inside a JSON or JavaScript string literal.
+
+```autoit
+Local $sEscaped = _WebView2_JsonEscape($sText)
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $sText | String | Text to escape |
+
+**Return Value:** Escaped string (backslashes, double quotes, control characters and the JavaScript line separators U+2028/U+2029)
+
+**Security:** Never interpolate raw text into scripts - see [SECURITY.md](../../SECURITY.md).
+
+---
+
+### _WebView2_JsonQuote
+
+Escapes a string and wraps it in double quotes (JSON string literal).
+
+```autoit
+Local $sQuoted = _WebView2_JsonQuote($sText)
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $sText | String | Text to escape and quote |
+
+**Return Value:** Quoted JSON string literal, ready for concatenation into a script
+
+**Example:**
+```autoit
+Local $sUser = 'O''Brien "Admin"'
+_WebView2_ExecuteScript($aWebView, "showMessage(" & _WebView2_JsonQuote($sUser) & ")")
 ```
 
 ---

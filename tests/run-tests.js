@@ -142,6 +142,9 @@ function main() {
     section('Extension CSP tests');
     if (!runNodeScript('tests/lib/extension-csp-tests.js')) failed++;
 
+    section('UDF surface / docs alignment');
+    if (!runNodeScript('tests/lib/udf-surface-tests.js')) failed++;
+
     console.log('');
     if (failed > 0) {
         console.error(`RESULT: ${failed} check group(s) failed`);

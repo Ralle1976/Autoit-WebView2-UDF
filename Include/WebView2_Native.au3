@@ -3,6 +3,7 @@
 #include <WinAPI.au3>
 #include "WebView2_COM.au3"
 #include "WebView2_Callbacks.au3"
+#include "WebView2_Capture.au3"
 #include "WebView2_Runtime.au3"
 
 ; #INDEX# =======================================================================================================================
@@ -34,6 +35,8 @@
 ; _WebView2_Create
 ; _WebView2_Navigate
 ; _WebView2_NavigateToString
+; _WebView2_WaitForNavigation
+; _WebView2_NavigateAndWait
 ; _WebView2_ExecuteScript
 ; _WebView2_ExecuteScriptAsync
 ; _WebView2_GetSource
@@ -370,6 +373,11 @@ Func _WebView2_Navigate($pWebView2, $sUrl)
     If IsArray($pWebView2) Then $pWebView2 = $pWebView2[2]
     If $pWebView2 = 0 Then Return SetError(1, 0, False)
 
+    ; Reset the navigation completion flag at start, so _WebView2_WaitForNavigation
+    ; never misses an event that fired between Navigate and the wait call
+    $__g_bWV2_NavigationComplete = False
+    $__g_bWV2_NavigationSuccess = False
+
     ; Get VTable
     Local $tVTable = DllStructCreate("ptr", $pWebView2)
     Local $pVTable = DllStructGetData($tVTable, 1)
@@ -402,6 +410,11 @@ Func _WebView2_NavigateToString($pWebView2, $sHtml)
     If IsArray($pWebView2) Then $pWebView2 = $pWebView2[2]
     If $pWebView2 = 0 Then Return SetError(1, 0, False)
 
+    ; Reset the navigation completion flag at start, so _WebView2_WaitForNavigation
+    ; never misses an event that fired between NavigateToString and the wait call
+    $__g_bWV2_NavigationComplete = False
+    $__g_bWV2_NavigationSuccess = False
+
     ; Get VTable
     Local $tVTable = DllStructCreate("ptr", $pWebView2)
     Local $pVTable = DllStructGetData($tVTable, 1)
@@ -416,6 +429,90 @@ Func _WebView2_NavigateToString($pWebView2, $sHtml)
         Return SetError(2, $aResult[0], False)
     EndIf
 
+    Return True
+EndFunc
+
+; #FUNCTION# ====================================================================================================================
+; Name ..........: _WebView2_WaitForNavigation
+; Description ...: Wait synchronously until the current/next navigation completes
+; Syntax ........: _WebView2_WaitForNavigation($pWebView2, [$iTimeout = 30000])
+; Parameters ....: $pWebView2 - Pointer to ICoreWebView2 or array from _WebView2_Create
+;                  $iTimeout  - [optional] Maximum time in ms to wait (default 30000)
+; Return values .: Success - True (navigation finished successfully)
+;                  Failure - False and sets @error:
+;                            1 - Invalid WebView2 input
+;                            2 - Navigation event handler could not be registered
+;                            3 - Timeout waiting for the navigation to complete
+;                            4 - Navigation completed with a failure (e.g. bad URL)
+; Author ........: Ralle1976
+; Remarks .......: Registers the ICoreWebView2NavigationCompletedEventHandler once per
+;                  WebView2 instance and pumps Windows messages while waiting, so the UI
+;                  stays responsive. Call it right before or right after starting the
+;                  navigation - the completion flag is reset by _WebView2_Navigate /
+;                  _WebView2_NavigateToString, so an event that already fired is never
+;                  missed. Requires no helper DLL.
+; ===============================================================================================================================
+Func _WebView2_WaitForNavigation($vWebView2, $iTimeout = 30000)
+    ; Accept both the _WebView2_Create array and a raw ICoreWebView2 pointer
+    If IsArray($vWebView2) And UBound($vWebView2) >= 3 Then $vWebView2 = $vWebView2[2]
+    If Not IsPtr($vWebView2) Or $vWebView2 = 0 Then Return SetError(1, 0, False)
+
+    If Not _WebView2_EnsureNavigationEvent($vWebView2) Then Return SetError(2, 0, False)
+
+    ; Wait (the flag is reset by Navigate/NavigateToString, never here)
+    If Not _WV2CB_WaitForNavigationComplete($iTimeout) Then Return SetError(3, 0, False)
+    If Not $__g_bWV2_NavigationSuccess Then Return SetError(4, 0, False)
+    Return True
+EndFunc
+
+; #FUNCTION# ====================================================================================================================
+; Name ..........: _WebView2_NavigateAndWait
+; Description ...: Navigate to a URL and block until the page finished loading
+; Syntax ........: _WebView2_NavigateAndWait($pWebView2, $sUrl, [$iTimeout = 30000])
+; Parameters ....: $pWebView2 - Pointer to ICoreWebView2 or array from _WebView2_Create
+;                  $sUrl      - URL to navigate to
+;                  $iTimeout  - [optional] Maximum time in ms to wait (default 30000)
+; Return values .: Success - True
+;                  Failure - False and sets @error (codes of _WebView2_Navigate and
+;                            _WebView2_WaitForNavigation: 1 invalid input, 2 registration/
+;                            COM failure, 3 timeout, 4 navigation failed)
+; Author ........: Ralle1976
+; Remarks .......: The synchronous one-call version of _WebView2_Navigate followed by
+;                  _WebView2_WaitForNavigation. Ideal before _WebView2_CapturePreview so the
+;                  screenshot reliably shows the fully rendered page.
+; ===============================================================================================================================
+Func _WebView2_NavigateAndWait($vWebView2, $sUrl, $iTimeout = 30000)
+    If Not _WebView2_Navigate($vWebView2, $sUrl) Then Return SetError(@error, @extended, False)
+    If Not _WebView2_WaitForNavigation($vWebView2, $iTimeout) Then Return SetError(@error, @extended, False)
+    Return True
+EndFunc
+
+; ===============================================================================================================================
+; Internal: register the shared navigation event handler once per WebView2 instance
+; ===============================================================================================================================
+Func _WebView2_EnsureNavigationEvent($pWebView2)
+    ; Already registered on this instance (a second add_ would fire the event twice)
+    If $__g_pWV2_NavigationEventOn = $pWebView2 Then Return True
+
+    Local $pHandler = _WV2CB_CreateNavigationCompletedHandler()
+    If $pHandler = 0 Then Return SetError(2, 0, False)
+
+    ; Get VTable
+    Local $tVTable = DllStructCreate("ptr", $pWebView2)
+    Local $pVTable = DllStructGetData($tVTable, 1)
+    Local $tMethods = DllStructCreate("ptr[61]", $pVTable)
+
+    ; add_NavigationCompleted is at index 15
+    Local $pAddHandler = DllStructGetData($tMethods, 1, 16)
+
+    ; Call add_NavigationCompleted(handler, token*)
+    Local $tToken = DllStructCreate("int64")
+    Local $aResult = DllCallAddress("long", $pAddHandler, "ptr", $pWebView2, "ptr", $pHandler, "struct*", $tToken)
+    If @error Or $aResult[0] <> $WV2_S_OK Then
+        Return SetError(3, $aResult[0], False)
+    EndIf
+
+    $__g_pWV2_NavigationEventOn = $pWebView2
     Return True
 EndFunc
 
@@ -931,25 +1028,10 @@ Func _WebView2_SetNavigationCallback($pWebView2, $fCallback)
     ; Store callback
     $__g_fWV2_OnNavigationCompleted = $fCallback
 
-    ; Create and register handler
-    Local $pHandler = _WV2CB_CreateNavigationHandler($fCallback)
-    If $pHandler = 0 Then Return SetError(2, 0, False)
-
-    ; Get VTable
-    Local $tVTable = DllStructCreate("ptr", $pWebView2)
-    Local $pVTable = DllStructGetData($tVTable, 1)
-    Local $tMethods = DllStructCreate("ptr[61]", $pVTable)
-
-    ; add_NavigationCompleted is at index 15
-    Local $pAddHandler = DllStructGetData($tMethods, 1, 16)
-
-    ; Call add_NavigationCompleted(handler, token*)
-    Local $tToken = DllStructCreate("int64")
-    Local $aResult = DllCallAddress("long", $pAddHandler, "ptr", $pWebView2, "ptr", $pHandler, "struct*", $tToken)
-    If @error Or $aResult[0] <> $WV2_S_OK Then
-        Return SetError(3, $aResult[0], False)
-    EndIf
-
+    ; Register the AutoIt-native NavigationCompleted event handler on this instance
+    ; (the helper-DLL handler cannot call AutoIt callbacks - it only posts WM_WV2_
+    ; NAVIGATION_COMPLETED to a window; a function name is not a valid HWND)
+    If Not _WebView2_EnsureNavigationEvent($pWebView2) Then Return SetError(2, 0, False)
     Return True
 EndFunc
 
