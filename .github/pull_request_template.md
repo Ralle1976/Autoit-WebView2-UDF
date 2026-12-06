@@ -9,6 +9,7 @@ Closes #<issue-number>
 ## Verification
 
 - [ ] Tested locally with reproduction steps / relevant scripts
+- [ ] Ran `node tests/run-tests.js` with `0 failed`
 - [ ] Ran `python scripts/check_public_hygiene.py` with `0 findings`
 
 ## Contributor Checklist

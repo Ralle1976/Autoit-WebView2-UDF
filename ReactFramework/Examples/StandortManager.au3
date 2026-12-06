@@ -190,6 +190,7 @@ Func _CreateSearchUI()
     ; Geocoding mit Nominatim + Photon (beide kostenlos, kein API-Key)
     Local $sGeocodingScript = "" & _
         "window.searchResults = [];" & _
+        "window.escHtml=function(s){var m={'&':'&amp;','<':'&lt;','>':'&gt;','\''':'&#39;'};m[String.fromCharCode(34)]='&quot;';var re=new RegExp('[&<>'+String.fromCharCode(34)+']','g');return String(s==null?'':s).replace(re,function(c){return m[c]||c})};" & _
         "window.searchPhoton = async function(query) {" & _
         "  const url = 'https://photon.komoot.io/api/?q=' + encodeURIComponent(query) + '&limit=10&lang=de';" & _
         "  console.log('Photon Suche:', url);" & _
@@ -253,7 +254,7 @@ Func _CreateSearchUI()
         "  }" & _
         "};" & _
         "window.updateResultGrid = function(results) {" & _
-        "  const grid = WV2Bridge.components.get('" & $g_sGridId & "');" & _
+        "  const grid = WV2Bridge.components.get(" & _WebView2_JsonQuote($g_sGridId) & ");" & _
         "  if(!grid) return;" & _
         "  grid.data = results.map((r, i) => ({" & _
         "    nr: i + 1," & _
@@ -264,16 +265,17 @@ Func _CreateSearchUI()
         "  grid.updateTableBody();" & _
         "};" & _
         "window.updateResultMarkers = function(results) {" & _
-        "  const map = WV2Bridge.components.get('" & $g_sMapId & "');" & _
+        "  const map = WV2Bridge.components.get(" & _WebView2_JsonQuote($g_sMapId) & ");" & _
         "  if(!map || !map.map) return;" & _
         "  map.clearMarkers();" & _
         "  const bounds = [];" & _
         "  const colors = ['#EF4444', '#F59E0B', '#10B981', '#3B82F6', '#8B5CF6', '#EC4899', '#14B8A6', '#F97316', '#6366F1', '#84CC16'];" & _
+        "  const esc = window.escHtml || function(s) { return String(s == null ? '' : s); };" & _
         "  results.forEach((r, i) => {" & _
         "    const lat = parseFloat(r.lat);" & _
         "    const lng = parseFloat(r.lon);" & _
         "    bounds.push([lat, lng]);" & _
-        "    map.addMarker(lat, lng, '<b>' + (i+1) + '. ' + r.display_name.split(',')[0] + '</b><br>' + r.display_name, colors[i % 10], false);" & _
+        "    map.addMarker(lat, lng, '<b>' + (i+1) + '. ' + esc(r.display_name.split(',')[0]) + '</b><br>' + esc(r.display_name), colors[i % 10], false);" & _
         "  });" & _
         "  if(bounds.length > 0) {" & _
         "    if(bounds.length === 1) {" & _
@@ -286,7 +288,7 @@ Func _CreateSearchUI()
         "window.zoomToResult = function(index) {" & _
         "  const result = window.searchResults[index];" & _
         "  if(!result) return;" & _
-        "  const map = WV2Bridge.components.get('" & $g_sMapId & "');" & _
+        "  const map = WV2Bridge.components.get(" & _WebView2_JsonQuote($g_sMapId) & ");" & _
         "  if(!map || !map.map) return;" & _
         "  const lat = parseFloat(result.lat);" & _
         "  const lng = parseFloat(result.lon);" & _
@@ -319,20 +321,20 @@ Func _CreateSearchUI()
     Sleep(500)
 
     ; Karte in Container verschieben
-    Local $sMoveMap = "var mapEl = document.getElementById('map-" & $g_sMapId & "');" & _
+    Local $sMoveMap = "var mapEl = document.getElementById(" & _WebView2_JsonQuote("map-" & $g_sMapId) & ");" & _
         "if(mapEl) { " & _
         "  mapEl.style.height = '100%';" & _
         "  var inner = mapEl.querySelector('.map-inner');" & _
         "  if(inner) inner.style.height = '100%';" & _
         "  document.getElementById('map-container').appendChild(mapEl);" & _
-        "  var comp = WV2Bridge.components.get('" & $g_sMapId & "');" & _
+        "  var comp = WV2Bridge.components.get(" & _WebView2_JsonQuote($g_sMapId) & ");" & _
         "  if(comp && comp.map) { setTimeout(function() { comp.map.invalidateSize(); }, 100); }" & _
         "}"
     _WebView2_ExecuteScript($g_oWebView, $sMoveMap, 1000)
 
     ; Grid-Klick Handler ueberschreiben fuer Zoom-Funktion
     Local $sGridClickHandler = "" & _
-        "var grid = WV2Bridge.components.get('" & $g_sGridId & "');" & _
+        "var grid = WV2Bridge.components.get(" & _WebView2_JsonQuote($g_sGridId) & ");" & _
         "if(grid) {" & _
         "  grid.selectRow = function(idx) {" & _
         "    this.selectedRow = idx;" & _

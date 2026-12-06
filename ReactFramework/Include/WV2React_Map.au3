@@ -85,16 +85,15 @@ Func _WV2React_AddMapMarker($sMapId, $nLat, $nLng, $sPopup = "", $sColor = "#3B8
 
     If $sMarkerId = "" Then $sMarkerId = "marker_" & Random(1000, 9999, 1)
 
-    ; Escape Popup-Text
-    $sPopup = StringReplace($sPopup, '"', '\"')
+    ; Popup-Text: Zeilenumbrueche fuer Leaflet in <br> wandeln
     $sPopup = StringReplace($sPopup, @CRLF, "<br>")
     $sPopup = StringReplace($sPopup, @CR, "<br>")
     $sPopup = StringReplace($sPopup, @LF, "<br>")
 
-    Local $sMarker = '{"id":"' & $sMarkerId & '","lat":' & $nLat & ',"lng":' & $nLng & ',"popup":"' & $sPopup & '","color":"' & $sColor & '"}'
+    Local $sMarker = '{"id":' & _WebView2_JsonQuote($sMarkerId) & ',"lat":' & Number($nLat) & ',"lng":' & Number($nLng) & ',"popup":' & _WebView2_JsonQuote($sPopup) & ',"color":' & _WebView2_JsonQuote($sColor) & '}'
 
     ; JavaScript ausfuehren um Marker hinzuzufuegen
-    Local $sScript = "var comp = WV2Bridge.components.get('" & $sMapId & "');"
+    Local $sScript = "var comp = WV2Bridge.components.get(" & _WebView2_JsonQuote($sMapId) & ");"
     $sScript &= "if(comp) { comp.markers.push(" & $sMarker & "); comp.updateMarkers(); }"
     $sScript &= "comp ? comp.markers.length - 1 : -1;"
 
@@ -117,9 +116,9 @@ EndFunc
 Func _WV2React_RemoveMapMarker($sMapId, $iMarkerIndex)
     If Not $__g_bWV2React_Initialized Then Return SetError(1, 0, False)
 
-    Local $sScript = "var comp = WV2Bridge.components.get('" & $sMapId & "');"
-    $sScript &= "if(comp && comp.markers[" & $iMarkerIndex & "]) {"
-    $sScript &= "  comp.markers.splice(" & $iMarkerIndex & ", 1);"
+    Local $sScript = "var comp = WV2Bridge.components.get(" & _WebView2_JsonQuote($sMapId) & ");"
+    $sScript &= "if(comp && comp.markers[" & Int($iMarkerIndex) & "]) {"
+    $sScript &= "  comp.markers.splice(" & Int($iMarkerIndex) & ", 1);"
     $sScript &= "  comp.updateMarkers();"
     $sScript &= "  true;"
     $sScript &= "} else { false; }"
@@ -145,17 +144,16 @@ EndFunc
 Func _WV2React_UpdateMapMarker($sMapId, $iMarkerIndex, $nLat = Default, $nLng = Default, $sPopup = Default, $sColor = Default)
     If Not $__g_bWV2React_Initialized Then Return SetError(1, 0, False)
 
-    Local $sScript = "var comp = WV2Bridge.components.get('" & $sMapId & "');"
-    $sScript &= "if(comp && comp.markers[" & $iMarkerIndex & "]) {"
-    $sScript &= "  var m = comp.markers[" & $iMarkerIndex & "];"
+    Local $sScript = "var comp = WV2Bridge.components.get(" & _WebView2_JsonQuote($sMapId) & ");"
+    $sScript &= "if(comp && comp.markers[" & Int($iMarkerIndex) & "]) {"
+    $sScript &= "  var m = comp.markers[" & Int($iMarkerIndex) & "];"
 
-    If $nLat <> Default Then $sScript &= "  m.lat = " & $nLat & ";"
-    If $nLng <> Default Then $sScript &= "  m.lng = " & $nLng & ";"
+    If $nLat <> Default Then $sScript &= "  m.lat = " & Number($nLat) & ";"
+    If $nLng <> Default Then $sScript &= "  m.lng = " & Number($nLng) & ";"
     If $sPopup <> Default Then
-        $sPopup = StringReplace($sPopup, '"', '\"')
-        $sScript &= '  m.popup = "' & $sPopup & '";'
+        $sScript &= "  m.popup = " & _WebView2_JsonQuote($sPopup) & ";"
     EndIf
-    If $sColor <> Default Then $sScript &= '  m.color = "' & $sColor & '";'
+    If $sColor <> Default Then $sScript &= "  m.color = " & _WebView2_JsonQuote($sColor) & ";"
 
     $sScript &= "  comp.updateMarkers();"
     $sScript &= "  true;"
@@ -180,12 +178,12 @@ EndFunc
 Func _WV2React_SetMapCenter($sMapId, $nLat, $nLng, $iZoom = Default)
     If Not $__g_bWV2React_Initialized Then Return SetError(1, 0, False)
 
-    Local $sZoomParam = ($iZoom <> Default) ? $iZoom : "comp.map.getZoom()"
+    Local $sZoomParam = ($iZoom <> Default) ? Int($iZoom) : "comp.map.getZoom()"
 
-    Local $sScript = "var comp = WV2Bridge.components.get('" & $sMapId & "');"
+    Local $sScript = "var comp = WV2Bridge.components.get(" & _WebView2_JsonQuote($sMapId) & ");"
     $sScript &= "if(comp && comp.map) {"
-    $sScript &= "  comp.map.setView([" & $nLat & ", " & $nLng & "], " & $sZoomParam & ");"
-    $sScript &= "  comp.center = [" & $nLat & ", " & $nLng & "];"
+    $sScript &= "  comp.map.setView([" & Number($nLat) & ", " & Number($nLng) & "], " & $sZoomParam & ");"
+    $sScript &= "  comp.center = [" & Number($nLat) & ", " & Number($nLng) & "];"
     $sScript &= "  true;"
     $sScript &= "} else { false; }"
 
@@ -205,7 +203,7 @@ EndFunc
 Func _WV2React_GetMapMarkers($sMapId)
     If Not $__g_bWV2React_Initialized Then Return SetError(1, 0, "")
 
-    Local $sScript = "var comp = WV2Bridge.components.get('" & $sMapId & "');"
+    Local $sScript = "var comp = WV2Bridge.components.get(" & _WebView2_JsonQuote($sMapId) & ");"
     $sScript &= "comp ? JSON.stringify(comp.markers) : '[]';"
 
     Local $sResult = _WebView2_ExecuteScript($__g_oWV2React_WebView, $sScript, 3000)
@@ -226,7 +224,7 @@ EndFunc
 Func _WV2React_ClearMapMarkers($sMapId)
     If Not $__g_bWV2React_Initialized Then Return SetError(1, 0, False)
 
-    Local $sScript = "var comp = WV2Bridge.components.get('" & $sMapId & "');"
+    Local $sScript = "var comp = WV2Bridge.components.get(" & _WebView2_JsonQuote($sMapId) & ");"
     $sScript &= "if(comp) { comp.markers = []; comp.updateMarkers(); true; } else { false; }"
 
     Local $sResult = _WebView2_ExecuteScript($__g_oWV2React_WebView, $sScript, 3000)

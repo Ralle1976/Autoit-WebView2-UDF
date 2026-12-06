@@ -136,24 +136,44 @@ WebView2-UDF/
 │   ├── WebView2_Callbacks.au3    ; COM callback handlers
 │   └── WebView2_COM.au3          ; COM interface definitions
 │
+├── src/                          ; C source of the helper DLL
+│   ├── WebView2Helper.c          ; COM handler implementation
+│   ├── WebView2Helper.def        ; Exported symbols
+│   ├── CMakeLists.txt
+│   ├── build_helper.bat
+│   └── compile_helper.bat
+│
 ├── bin/                          ; All DLLs (central location)
+│   ├── WebView2Loader.dll        ; Microsoft loader (default)
 │   ├── WebView2Loader_x64.dll    ; Microsoft loader (64-bit)
 │   ├── WebView2Loader_x86.dll    ; Microsoft loader (32-bit)
+│   ├── WebView2Helper.dll        ; Helper DLL (default)
 │   ├── WebView2Helper_x64.dll    ; Helper DLL (64-bit)
-│   └── WebView2Helper_x86.dll    ; Helper DLL (32-bit)
+│   ├── WebView2Helper_x86.dll    ; Helper DLL (32-bit)
+│   ├── extract_dll.bat
+│   └── webview2.nupkg
 │
 ├── ReactFramework/               ; WV2React UI Framework
 │   ├── Include/
 │   │   ├── WV2React_Core.au3     ; Core with Dual-Mode
 │   │   ├── WV2React_Grid.au3     ; Data Grid component
 │   │   ├── WV2React_Map.au3      ; Leaflet.js maps
+│   │   ├── WV2React_UI.au3       ; UI components
 │   │   └── js/
+│   │       ├── all-components.js
+│   │       ├── components/       ; Component implementations
 │   │       ├── dom/              ; DOM API components
 │   │       └── react/            ; React components
 │   └── Examples/
-│       └── ReactFramework_Showcase.au3
+│       ├── ReactFramework_Showcase.au3
+│       ├── StandortManager.au3
+│       └── showcase.js
 │
 ├── SQLiteManager/                ; SQLite Manager showcase
+│   ├── SQLiteManager.au3         ; AutoIt front-end
+│   ├── ui/                       ; Web UI (HTML/CSS/JS)
+│   ├── HANDBUCH.md
+│   └── sqlite3_x64.dll
 │
 ├── Extensions/                   ; Additional Extensions
 │   ├── WV2_Chart/                ; Chart.js integration
@@ -163,10 +183,18 @@ WebView2-UDF/
 │       ├── Include/WV2_Animation.au3
 │       └── Examples/
 │
+├── tests/                        ; Offline test suite (Node.js)
+│   ├── run-tests.js              ; Entry point
+│   └── lib/
+│
+├── scripts/                      ; Repository tooling
+│   └── check_public_hygiene.py   ; Zero-leak scan for public releases
+│
+├── docs/                         ; Manual and wiki
+│
 └── Examples/                     ; Basic examples
     ├── Example_NativeWebView2_Basic.au3
-    ├── Example_ExecuteScript.au3
-    └── Example_HTMLString.au3
+    └── Example_RuntimeCheck.au3
 ```
 
 ## Quick Start
@@ -229,6 +257,8 @@ _WebView2_Close($aWebView)
 | `_WebView2_SetZoomFactor()` | Set zoom level |
 | `_WebView2_SetBounds()` | Set control bounds |
 | `_WebView2_Close()` | Close WebView2 instance |
+| `_WebView2_JsonEscape()` | Escape text for a JS/JSON string literal |
+| `_WebView2_JsonQuote()` | Escape and quote text as a JS/JSON string literal |
 
 ## JavaScript-AutoIt Communication
 
@@ -241,9 +271,19 @@ _WebView2_ExecuteScript($aWebView, "showMessage('Hello from AutoIt')")
 ; Pass JSON data
 Local $sJSON = '{"name":"Test","value":42}'
 _WebView2_ExecuteScript($aWebView, "processData(" & $sJSON & ")")
+
+; Dynamic values: always quote + escape, never interpolate raw text
+Local $sUser = 'O''Brien "Admin"'
+_WebView2_ExecuteScript($aWebView, "showMessage(" & _WebView2_JsonQuote($sUser) & ")")
 ```
 
-### From JavaScript to AutoIt (Polling Pattern)
+`_WebView2_JsonQuote()` escapes backslashes, double quotes, control characters and the
+JavaScript line separators U+2028/U+2029. Using raw string concatenation instead allows
+script injection into the page (see [SECURITY.md](SECURITY.md)).
+
+### From JavaScript to AutoIt
+
+**Option A: Polling Pattern (recommended for high-frequency values, e.g. 100 ms intervals):**
 
 **JavaScript side:**
 ```javascript
@@ -265,11 +305,13 @@ function getPendingAction() {
 Func _CheckPendingAction()
     Local $sResult = _WebView2_ExecuteScript($aWebView, "getPendingAction()")
     If $sResult <> "null" And $sResult <> "" Then
-        Local $oJSON = Json_Decode($sResult)
-        ; Process action
+        ; Parse or process $sResult
     EndIf
 EndFunc
 ```
+
+**Option B: WebMessage Callback (`window.chrome.webview.postMessage`):**
+See [Examples/Example_NativeWebView2_Basic.au3](Examples/Example_NativeWebView2_Basic.au3) for `_WebView2_SetMessageCallback($aWebView, "_OnWebMessage")`, which receives messages sent from JavaScript via `window.chrome.webview.postMessage("...")` (requires `WebView2Helper.dll` from `bin/`).
 
 ## Troubleshooting
 
@@ -280,6 +322,31 @@ EndFunc
 | Controller creation timeout | Ensure callback handles are global variables |
 | JavaScript communication fails | Use polling method with `getPendingAction()` |
 | Modern website doesn't render | Verify Runtime is installed and up-to-date |
+
+## Quality Checks (offline)
+
+The repository ships a deterministic, fully offline test suite (Node.js, no dependencies):
+
+```bash
+node tests/run-tests.js
+```
+
+It runs three gates:
+
+1. **Public safety scan** - secrets, tokens, private keys, local user paths and build artefacts.
+2. **AutoIt static analysis** - balanced blocks (`Func`/`If`/`While`/`For`/`Select`/`Switch`/`With`/`Do`),
+   duplicate functions, resolvable `#include` targets and the script-escaping rules from SECURITY.md
+   (SECURITY.md documents how far that enforcement actually reaches).
+3. **JavaScript and bridge tests** - syntax check of every shipped `.js` file plus DOM-level
+   regression tests that feed hostile database metadata into the SQLiteManager UI.
+
+Add `--skip-git` to skip the git-based artefact checks (e.g. when running from a source archive).
+See [tests/README.md](tests/README.md) for details.
+
+## Security
+
+The trust model of the AutoIt <-> JavaScript bridge and hardening guidance are documented in
+[SECURITY.md](SECURITY.md). Please report vulnerabilities privately as described there.
 
 ## Deployment Checklist
 
