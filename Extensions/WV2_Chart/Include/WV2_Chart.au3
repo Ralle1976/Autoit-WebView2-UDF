@@ -68,16 +68,19 @@ Global $__g_bWV2Chart_Initialized = False      ; Init-Status
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _WV2Chart_Init
 ; Description ...: Initialisiert WebView2 mit Chart.js
-; Syntax ........: _WV2Chart_Init($hWnd, $iLeft, $iTop, $iWidth, $iHeight, [$sTheme])
+; Syntax ........: _WV2Chart_Init($hWnd, $iLeft, $iTop, $iWidth, $iHeight, [$sTheme], [$bCSP])
 ; Parameters ....: $hWnd          - Handle des Parent-Fensters
 ;                  $iLeft/Top     - Position
 ;                  $iWidth/Height - Groesse
 ;                  $sTheme        - [optional] "light" oder "dark" (Standard: "light")
+;                  $bCSP          - [optional] True injiziert einen Content-Security-Policy meta tag,
+;                                   der alle Hosts ausser dem Chart.js CDN und Inline-Code blockiert
+;                                   (Standard: False - kein CSP, rückwärtskompatibel)
 ; Return values .: Success - WebView2 Array
 ;                  Failure - 0 und setzt @error
 ; Author ........: Ralle1976
 ; ===============================================================================================================================
-Func _WV2Chart_Init($hWnd, $iLeft, $iTop, $iWidth, $iHeight, $sTheme = "light")
+Func _WV2Chart_Init($hWnd, $iLeft, $iTop, $iWidth, $iHeight, $sTheme = "light", $bCSP = False)
 	; Theme speichern
 	$__g_sWV2Chart_Theme = $sTheme
 
@@ -91,7 +94,7 @@ Func _WV2Chart_Init($hWnd, $iLeft, $iTop, $iWidth, $iHeight, $sTheme = "light")
 	_WebView2_SetMessageCallback($aWebView, __WV2Chart_OnMessage)
 
 	; HTML mit Chart.js laden
-	Local $sHtml = __WV2Chart_GenerateHTML()
+	Local $sHtml = __WV2Chart_GenerateHTML($bCSP)
 	_WebView2_NavigateToString($aWebView, $sHtml)
 
 	; Warten bis Chart.js geladen ist (max 5 Sekunden)
@@ -336,7 +339,11 @@ EndFunc
 
 ; #INTERNAL_USE_ONLY# ===========================================================================================================
 ; Generiert das HTML mit Chart.js
-Func __WV2Chart_GenerateHTML()
+; $bCSP: True injiziert einen Content-Security-Policy meta tag. Die Policy erlaubt nur
+; Inline-Code und das gepinnte Chart.js CDN; alles andere (fremde Hosts, fetch/XHR,
+; Beacon-Exfiltration) wird vom Browser blockiert. _WebView2_ExecuteScript() und
+; postMessage bleiben unberuehrt (nativ, nicht an die Seiten-CSP gebunden).
+Func __WV2Chart_GenerateHTML($bCSP = False)
 	Local $sThemeClass = ($__g_sWV2Chart_Theme = "dark") ? "dark" : ""
 	Local $sBgColor = ($__g_sWV2Chart_Theme = "dark") ? "#1f2937" : "#f9fafb"
 
@@ -344,6 +351,10 @@ Func __WV2Chart_GenerateHTML()
 	$sHtml &= '<html lang="de" class="' & $sThemeClass & '">' & @CRLF
 	$sHtml &= '<head>' & @CRLF
 	$sHtml &= '  <meta charset="UTF-8">' & @CRLF
+	If $bCSP Then
+		; muss vor dem ersten script tag stehen, damit es wirksam wird
+		$sHtml &= "  <meta http-equiv=""Content-Security-Policy"" content=""default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"">" & @CRLF
+	EndIf
 	$sHtml &= '  <meta name="viewport" content="width=device-width, initial-scale=1.0">' & @CRLF
 	$sHtml &= '  <title>WV2_Chart - Chart.js Extension</title>' & @CRLF
 	$sHtml &= '' & @CRLF

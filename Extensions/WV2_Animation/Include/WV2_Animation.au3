@@ -80,16 +80,19 @@ Global $__g_bWV2Anim_Initialized = False     ; Init-Status
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _WV2Anim_Init
 ; Description ...: Initialisiert WebView2 mit Anime.js Animation Framework
-; Syntax ........: _WV2Anim_Init($hWnd, $iLeft, $iTop, $iWidth, $iHeight, [$sInitialHTML = ""])
+; Syntax ........: _WV2Anim_Init($hWnd, $iLeft, $iTop, $iWidth, $iHeight, [$sInitialHTML = ""], [$bCSP])
 ; Parameters ....: $hWnd         - Handle des Parent-Fensters
 ;                  $iLeft/Top    - Position
 ;                  $iWidth/Height- Groesse
 ;                  $sInitialHTML - [optional] Initiales HTML (wenn leer, wird Demo-HTML geladen)
+;                  $bCSP         - [optional] True injiziert einen Content-Security-Policy meta tag,
+;                                  der alle Hosts ausser dem Anime.js CDN und Inline-Code blockiert
+;                                  (Standard: False - kein CSP, rueckwaerts kompatibel)
 ; Return values .: Success - WebView2 Array
 ;                  Failure - 0 und setzt @error
 ; Author ........: Ralle1976
 ; ===============================================================================================================================
-Func _WV2Anim_Init($hWnd, $iLeft, $iTop, $iWidth, $iHeight, $sInitialHTML = "")
+Func _WV2Anim_Init($hWnd, $iLeft, $iTop, $iWidth, $iHeight, $sInitialHTML = "", $bCSP = False)
     ; WebView2 erstellen
     Local $aWebView = _WebView2_Create($hWnd, $iLeft, $iTop, $iWidth, $iHeight)
     If @error Then Return SetError(1, @extended, 0)
@@ -97,7 +100,7 @@ Func _WV2Anim_Init($hWnd, $iLeft, $iTop, $iWidth, $iHeight, $sInitialHTML = "")
     $__g_aWV2Anim_WebView = $aWebView
 
     ; Framework-HTML generieren
-    Local $sHtml = __WV2Anim_GenerateHTML($sInitialHTML)
+    Local $sHtml = __WV2Anim_GenerateHTML($sInitialHTML, $bCSP)
     _WebView2_NavigateToString($aWebView, $sHtml)
 
     ; Warten bis Anime.js geladen ist (max 5 Sekunden)
@@ -440,11 +443,15 @@ EndFunc
 
 ; #INTERNAL_USE_ONLY# ===========================================================================================================
 ; Generiert HTML mit Anime.js CDN und Wrapper
-Func __WV2Anim_GenerateHTML($sUserHTML = "")
+Func __WV2Anim_GenerateHTML($sUserHTML = "", $bCSP = False)
     Local $sHtml = '<!DOCTYPE html>' & @CRLF
     $sHtml &= '<html lang="de">' & @CRLF
     $sHtml &= '<head>' & @CRLF
     $sHtml &= '  <meta charset="UTF-8">' & @CRLF
+    If $bCSP Then
+        ; muss vor dem ersten script tag stehen, damit es wirksam wird
+        $sHtml &= "  <meta http-equiv=""Content-Security-Policy"" content=""default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"">" & @CRLF
+    EndIf
     $sHtml &= '  <meta name="viewport" content="width=device-width, initial-scale=1.0">' & @CRLF
     $sHtml &= '  <title>WV2 Animation Framework</title>' & @CRLF
     $sHtml &= '  <style>' & @CRLF

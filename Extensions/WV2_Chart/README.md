@@ -64,7 +64,7 @@ WEnd
 
 ### Initialisierung
 
-#### `_WV2Chart_Init($hWnd, $iLeft, $iTop, $iWidth, $iHeight, [$sTheme])`
+#### `_WV2Chart_Init($hWnd, $iLeft, $iTop, $iWidth, $iHeight, [$sTheme], [$bCSP = False])`
 
 Initialisiert WebView2 mit Chart.js.
 
@@ -72,6 +72,8 @@ Initialisiert WebView2 mit Chart.js.
 - `$hWnd` - Handle des Parent-Fensters
 - `$iLeft`, `$iTop`, `$iWidth`, `$iHeight` - Position und Größe
 - `$sTheme` - Optional: `"light"` oder `"dark"` (Default: `"light"`)
+- `$bCSP` - Optional: `True` injiziert einen restriktiven Content-Security-Policy
+  meta tag, der alle Hosts außer dem Chart.js CDN sperrt (Default: `False`)
 
 **Returns:** WebView2 Array oder 0 bei Fehler
 

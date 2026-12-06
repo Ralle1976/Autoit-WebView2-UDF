@@ -86,10 +86,12 @@ as SQL literals by `SQLiteManager`'s import/dump code.
 * The React-style component library (`ReactFramework/Include/js/*`) intentionally accepts
   HTML in `text`, `content` and `icon` properties, because it is a UI toolkit. Data from
   a web page must not be passed into these properties without escaping.
-* The extension pages load Chart.js / Anime.js / Mermaid from public CDNs; no
-  Content-Security-Policy is injected into the generated pages, so that applications can
-  add their own scripts. Applications handling untrusted content should serve their own
-  HTML with a CSP.
+* The extension pages load Chart.js / Anime.js / Mermaid from public CDNs. `WV2_Chart` and
+  `WV2_Animation` can inject a strict Content-Security-Policy through an opt-in flag on
+  their `_Init` functions; the Mermaid-based `SQLiteManager` page stays without one, and
+  the UDF's own `NavigateToString` pages remain open so applications can add their own
+  scripts. Applications handling untrusted content should enable the flag or serve their
+  own HTML with a CSP.
 * `bin/*.dll` and `bin/webview2.nupkg` are prebuilt Microsoft/AutoIt artifacts that ship
   with the UDF. The C source in `src/` is the reference for `WebView2Helper.dll`; rebuild
   it locally if you need a binary that matches the current source.

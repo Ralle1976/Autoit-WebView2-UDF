@@ -33,10 +33,12 @@ $WV2CHART_THEME_DARK  = "dark"
 #### `_WV2Chart_Init`
 
 ```autoit
-_WV2Chart_Init($hWnd, $iLeft, $iTop, $iWidth, $iHeight, [$sTheme = "light"])
+_WV2Chart_Init($hWnd, $iLeft, $iTop, $iWidth, $iHeight, [$sTheme = "light"], [$bCSP = False])
 ```
 
-Initialisiert WebView2 mit Chart.js CDN.
+Initialisiert WebView2 mit Chart.js CDN. Mit `$bCSP = True` wird vor dem Chart.js
+`<script>`-Tag ein restriktiver Content-Security-Policy meta tag injiziert, der
+alle Hosts außer `cdn.jsdelivr.net` sperrt.
 
 **Parameter:**
 - `$hWnd` (handle) - Handle des Parent-Fensters
@@ -45,6 +47,8 @@ Initialisiert WebView2 mit Chart.js CDN.
 - `$iWidth` (int) - Breite
 - `$iHeight` (int) - Höhe
 - `$sTheme` (string, optional) - Theme: `"light"` oder `"dark"` (Default: `"light"`)
+- `$bCSP` (bool, optional) - `True` injiziert einen Content-Security-Policy meta tag
+  (Default: `False`)
 
 **Returns:**
 - Success: WebView2 Array `[Environment, Controller, WebView2, Settings]`

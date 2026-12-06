@@ -5,6 +5,7 @@
  *   1. public-safety scan  (secrets / PII / local paths / binary artifacts)
  *   2. AutoIt static analysis (block structure, includes, script-escaping rules)
  *   3. JavaScript + bridge tests
+ *   4. Extension CSP tests
  *
  * Everything runs locally - no network access, no external services.
  *
@@ -137,6 +138,9 @@ function main() {
 
     section('JavaScript and bridge tests');
     if (!runNodeScript('tests/lib/js-bridge-tests.js')) failed++;
+
+    section('Extension CSP tests');
+    if (!runNodeScript('tests/lib/extension-csp-tests.js')) failed++;
 
     console.log('');
     if (failed > 0) {

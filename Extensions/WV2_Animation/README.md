@@ -58,13 +58,15 @@ _WV2Anim_Animate(".box", $aProps, 1500, "easeOutQuad")
 
 ### Initialisierung
 
-#### _WV2Anim_Init($hWnd, $iLeft, $iTop, $iWidth, $iHeight, [$sInitialHTML])
+#### _WV2Anim_Init($hWnd, $iLeft, $iTop, $iWidth, $iHeight, [$sInitialHTML], [$bCSP = False])
 Initialisiert WebView2 mit Anime.js Framework.
 
 **Parameter:**
 - `$hWnd` - Parent Window Handle
 - `$iLeft, $iTop, $iWidth, $iHeight` - Position und Größe
 - `$sInitialHTML` - Optional: Initiales HTML
+- `$bCSP` - Optional: `True` injiziert einen restriktiven Content-Security-Policy
+  meta tag, der alle Hosts außer dem Anime.js CDN sperrt (Default: `False`)
 
 **Rückgabe:** WebView2 Array oder 0 bei Fehler
 
