@@ -1016,6 +1016,9 @@ Func _WebView2_SetFocus($pController, $sReason = "programmatic")
 
     Return True
 EndFunc
+
+; #FUNCTION# ====================================================================================================================
+; Name ..........: _WebView2_SetBounds
 ; Description ...: Set the WebView2 control bounds
 ; Syntax ........: _WebView2_SetBounds($pController, $iLeft, $iTop, $iWidth, $iHeight)
 ; Parameters ....: $pController - Pointer to ICoreWebView2Controller or array from _WebView2_Create
