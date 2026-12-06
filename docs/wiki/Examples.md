@@ -6,6 +6,21 @@ Practical code examples for common WebView2 use cases.
 
 ## Basic Examples
 
+### Verify Your Installation (Live Smoke)
+
+Non-interactive: renders a demo page, proves the JavaScript bridge in both
+directions, checks `_WebView2_SetFocus` (via `document.hasFocus()`),
+`_WebView2_GetVersion`, captures PNG/JPEG and writes `report.txt` plus
+screenshots into an output directory. `Exit 0` only when every check passed.
+
+```bash
+AutoIt3_x64.exe Examples\Example_LiveSmoke.au3 C:\my-smoke-output
+```
+
+![Live smoke proof](assets/livesmoke-proof.png)
+
+---
+
 ### Minimal Browser
 
 ```autoit

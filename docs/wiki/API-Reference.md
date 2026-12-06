@@ -449,6 +449,25 @@ Local $sTitle = _WebView2_GetTitle($aWebView)
 
 ---
 
+### _WebView2_GetVersion
+
+Returns the browser version of the runtime actually loaded by the WebView2 environment
+(may differ from the registry-detected version while an Evergreen update rolls out).
+
+```autoit
+Local $sVersion = _WebView2_GetVersion($aWebView)
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $aWebView | Array | WebView2 handle array (environment is read from index [0]) |
+
+**Return Value:** Version string (e.g. `123.0.2420.65`), empty string on failure
+
+---
+
 ### _WebView2_GoBack
 
 Navigates back in history.
@@ -700,6 +719,27 @@ Local $fZoom = _WebView2_GetZoomFactor($aWebView)
 | $aWebView | Array | WebView2 handle array |
 
 **Return Value:** Zoom factor as float (1.0 = 100%)
+
+---
+
+### _WebView2_SetFocus
+
+Moves the keyboard focus to the WebView2 control. A WebView2 control never receives
+keyboard input (typing into web forms, in-page Tab navigation) until it has focus,
+so call this after GUI switches or when the user activates the control from AutoIt.
+
+```autoit
+_WebView2_SetFocus($aWebView, "programmatic")
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $aWebView | Array | WebView2 handle array |
+| $sReason | String | `"programmatic"` (default), `"next"`, `"previous"` |
+
+**Return Value:** True on success, False + @error on failure
 
 ---
 

@@ -235,6 +235,22 @@ WEnd
 _WebView2_Close($aWebView)
 ```
 
+## Verify Your Installation
+
+Run the non-interactive live smoke test — it renders a demo page with the real
+WebView2 Runtime, proves the JavaScript bridge in both directions, checks
+`_WebView2_SetFocus` (via `document.hasFocus()`) and `_WebView2_GetVersion`,
+and writes `report.txt`, `smoke-render.png` and `smoke-render.jpg` into an
+output directory. `Exit 0` only when every check passed:
+
+```bash
+AutoIt3_x64.exe Examples\Example_LiveSmoke.au3 C:\my-smoke-output
+```
+
+Rendered proof from an actual run (Runtime 158.0.4370.61):
+
+![Live smoke proof](docs/assets/livesmoke-proof.png)
+
 ## API Reference
 
 ### Runtime Detection (WebView2_Runtime.au3)
@@ -263,6 +279,7 @@ _WebView2_Close($aWebView)
 | `_WebView2_ExecuteScriptAsync()` | Execute JavaScript (asynchronous) |
 | `_WebView2_GetSource()` | Get current URL |
 | `_WebView2_GetTitle()` | Get document title |
+| `_WebView2_GetVersion()` | Get the browser version of the loaded WebView2 Runtime |
 | `_WebView2_GoBack()` | Navigate back |
 | `_WebView2_GoForward()` | Navigate forward |
 | `_WebView2_Reload()` | Reload page |
@@ -274,6 +291,7 @@ _WebView2_Close($aWebView)
 | `_WebView2_SetNavigationCallback()` | Set callback for navigation completed events |
 | `_WebView2_SetZoomFactor()` | Set zoom level |
 | `_WebView2_GetZoomFactor()` | Get the current zoom level |
+| `_WebView2_SetFocus()` | Move the keyboard focus to the WebView2 control (`programmatic`/`next`/`previous`) |
 | `_WebView2_SetBounds()` | Set control bounds |
 | `_WebView2_Close()` | Close WebView2 instance |
 | `_WebView2_JsonEscape()` | Escape text for a JS/JSON string literal |

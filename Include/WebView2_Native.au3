@@ -41,12 +41,14 @@
 ; _WebView2_ExecuteScriptAsync
 ; _WebView2_GetSource
 ; _WebView2_GetTitle
+; _WebView2_GetVersion
 ; _WebView2_GoBack
 ; _WebView2_GoForward
 ; _WebView2_Reload
 ; _WebView2_Stop
 ; _WebView2_SetZoomFactor
 ; _WebView2_GetZoomFactor
+; _WebView2_SetFocus
 ; _WebView2_OpenDevTools
 ; _WebView2_PostMessage
 ; _WebView2_JsonEscape
@@ -667,6 +669,47 @@ Func _WebView2_GetTitle($pWebView2)
 EndFunc
 
 ; #FUNCTION# ====================================================================================================================
+; Name ..........: _WebView2_GetVersion
+; Description ...: Get the browser version of the loaded WebView2 Runtime
+; Syntax ........: _WebView2_GetVersion($vWebView2)
+; Parameters ....: $vWebView2 - Array from _WebView2_Create (uses the environment in [0])
+;                  or a raw ICoreWebView2Environment pointer
+; Return values .: Success - Version string (e.g. "123.0.2420.65")
+;                  Failure - Empty string and sets @error:
+;                            1 - Invalid environment input
+;                            2 - COM call failed
+; Author ........: Ralle1976
+; Remarks .......: Reports the runtime version actually loaded by this environment
+;                  (ICoreWebView2Environment::get_BrowserVersionString), which can differ
+;                  from the registry-detected version while an update rolls out. Useful for
+;                  About dialogs and diagnostics.
+; ===============================================================================================================================
+Func _WebView2_GetVersion($vWebView2)
+    ; Accept the _WebView2_Create array (index [0] holds the environment) or a raw pointer
+    If IsArray($vWebView2) Then $vWebView2 = $vWebView2[0]
+    If $vWebView2 = 0 Then Return SetError(1, 0, "")
+
+    ; Get VTable
+    Local $tVTable = DllStructCreate("ptr", $vWebView2)
+    Local $pVTable = DllStructGetData($tVTable, 1)
+    Local $tMethods = DllStructCreate("ptr[8]", $pVTable)
+
+    ; get_BrowserVersionString is at index 5
+    Local $pGetVersion = DllStructGetData($tMethods, 1, 6)
+
+    ; Call get_BrowserVersionString(version*)
+    Local $aResult = DllCallAddress("long", $pGetVersion, "ptr", $vWebView2, "ptr*", 0)
+    If @error Or $aResult[0] <> $WV2_S_OK Or $aResult[2] = 0 Then
+        Return SetError(2, 0, "")
+    EndIf
+
+    Local $sVersion = _WV2COM_PtrToWStr($aResult[2])
+    _WV2COM_CoTaskMemFree($aResult[2])
+
+    Return $sVersion
+EndFunc
+
+; #FUNCTION# ====================================================================================================================
 ; Name ..........: _WebView2_GoBack
 ; Description ...: Navigate back in history
 ; Syntax ........: _WebView2_GoBack($pWebView2)
@@ -925,7 +968,54 @@ Func _WebView2_GetZoomFactor($pController)
 EndFunc
 
 ; #FUNCTION# ====================================================================================================================
-; Name ..........: _WebView2_SetBounds
+; Name ..........: _WebView2_SetFocus
+; Description ...: Move the keyboard focus to the WebView2 control
+; Syntax ........: _WebView2_SetFocus($pController, [$sReason = "programmatic"])
+; Parameters ....: $pController - Pointer to ICoreWebView2Controller or array from _WebView2_Create
+;                  $sReason     - [optional] "programmatic" (default), "next" (Tab-equivalent)
+;                  or "previous" (Shift+Tab-equivalent)
+; Return values .: Success - True
+;                  Failure - False and sets @error:
+;                            1 - Invalid controller input
+;                            2 - COM call failed
+;                            3 - Unknown focus reason
+; Author ........: Ralle1976
+; Remarks .......: Calls ICoreWebView2Controller::MoveFocus. A WebView2 control never
+;                  receives keyboard input (typing into web forms, Tab navigation inside the
+;                  page) until it has focus, so call this after GUI switches or when the user
+;                  activates the control from AutoIt.
+; ===============================================================================================================================
+Func _WebView2_SetFocus($pController, $sReason = "programmatic")
+    ; Handle array input
+    If IsArray($pController) Then $pController = $pController[1]
+    If $pController = 0 Then Return SetError(1, 0, False)
+
+    ; COREWEBVIEW2_MOVE_FOCUS_REASON: programmatic=0, next=1, previous=2
+    Local $iReason = 0
+    If $sReason = "next" Then
+        $iReason = 1
+    ElseIf $sReason = "previous" Then
+        $iReason = 2
+    ElseIf $sReason <> "programmatic" Then
+        Return SetError(3, 0, False)
+    EndIf
+
+    ; Get VTable
+    Local $tVTable = DllStructCreate("ptr", $pController)
+    Local $pVTable = DllStructGetData($tVTable, 1)
+    Local $tMethods = DllStructCreate("ptr[26]", $pVTable)
+
+    ; MoveFocus is at index 12
+    Local $pMoveFocus = DllStructGetData($tMethods, 1, 13)
+
+    ; Call MoveFocus(reason)
+    Local $aResult = DllCallAddress("long", $pMoveFocus, "ptr", $pController, "int", $iReason)
+    If @error Or $aResult[0] <> $WV2_S_OK Then
+        Return SetError(2, $aResult[0], False)
+    EndIf
+
+    Return True
+EndFunc
 ; Description ...: Set the WebView2 control bounds
 ; Syntax ........: _WebView2_SetBounds($pController, $iLeft, $iTop, $iWidth, $iHeight)
 ; Parameters ....: $pController - Pointer to ICoreWebView2Controller or array from _WebView2_Create

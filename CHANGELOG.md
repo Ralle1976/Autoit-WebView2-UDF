@@ -6,6 +6,20 @@ All notable changes to the WebView2 UDF are documented here.
 
 ### Added
 
+- `_WebView2_SetFocus($vController [, $sReason])`: moves keyboard focus to the
+  WebView2 control via `ICoreWebView2Controller::MoveFocus` (reasons:
+  `programmatic`, `next`, `previous`). A WebView2 control never receives
+  keyboard input until it has focus — required after GUI switches.
+- `_WebView2_GetVersion($vWebView2)`: returns the browser version of the
+  runtime actually loaded by the environment
+  (`ICoreWebView2Environment::get_BrowserVersionString`) for About dialogs and
+  diagnostics.
+- `Examples/Example_LiveSmoke.au3`: non-interactive installation verification.
+  Renders a demo page, proves the JavaScript bridge in both directions, checks
+  `_WebView2_SetFocus` (via `document.hasFocus()`), `_WebView2_GetVersion`,
+  captures PNG and JPEG and writes a PASS/FAIL report plus screenshots into an
+  output directory (`Exit 0` only when every check passed).
+
 - `_WebView2_WaitForNavigation($vWebView2 [, $iTimeout])`: wait synchronously
   until the current navigation completes. Returns the navigation success flag;
   pumps messages so COM events fire on the UI thread.
