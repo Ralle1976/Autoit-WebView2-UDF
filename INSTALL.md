@@ -214,7 +214,7 @@ When distributing your application:
 - [ ] Include WebView2_COM.au3
 - [ ] Include WebView2Loader_x64.dll and WebView2Loader_x86.dll
 - [ ] Include WebView2Helper_x64.dll and WebView2Helper_x86.dll
-- [ ] Visual C++ 2015-2022 Redistributable installed on target machine (`VCRUNTIME140.dll`)
+- [ ] Visual C++ 2015-2022 Redistributable installed on target machine (the helper DLLs need `VCRUNTIME140.dll`)
 - [ ] Add Runtime check on application startup
 - [ ] Test on Windows 7, 10, and 11
 - [ ] Handle missing Runtime gracefully
@@ -253,7 +253,7 @@ The prebuilt `WebView2Helper_x86.dll` and `WebView2Helper_x64.dll` in `bin/` are
 src\build_helper.bat
 ```
 
-The script writes both DLLs to `bin\` (and copies them to `Include\` and `Examples\`; only `bin\` copies are tracked by git). When modifying `src\WebView2Helper.c`, commit the rebuilt DLLs in `bin\` together with it.
+The script writes both DLLs to `bin\` (and copies them to `Include\` and `Examples\`; only `bin\` copies are tracked by git). `src\compile_helper.bat` builds a single architecture from a Visual Studio Developer Command Prompt instead. When modifying `src\WebView2Helper.c`, commit the rebuilt DLLs in `bin\` together with it.
 
 ## Resources
 
