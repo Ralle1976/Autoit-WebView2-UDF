@@ -269,7 +269,8 @@ _WebView2_Close($aWebView)
 | `_WebView2_Stop()` | Stop the current navigation |
 | `_WebView2_OpenDevTools()` | Open Chrome DevTools |
 | `_WebView2_PostMessage()` | Send a message to JavaScript (`window.chrome.webview.postMessage`) |
-| `_WebView2_SetMessageCallback()` | Set callback for web messages from JavaScript |
+| `_WebView2_SetMessageCallback()` | Set AutoIt callback for web messages posted from JavaScript (no helper DLL) |
+| `_WebView2_PollWebMessage()` | Return the next message posted from JavaScript (`window.chrome.webview.postMessage`) |
 | `_WebView2_SetNavigationCallback()` | Set callback for navigation completed events |
 | `_WebView2_SetZoomFactor()` | Set zoom level |
 | `_WebView2_GetZoomFactor()` | Get the current zoom level |
@@ -307,7 +308,28 @@ script injection into the page (see [SECURITY.md](SECURITY.md)).
 
 ### From JavaScript to AutoIt
 
-**Option A: Polling Pattern (recommended for high-frequency values, e.g. 100 ms intervals):**
+**Option A: WebMessage bridge (recommended):** JavaScript posts a message with
+`window.chrome.webview.postMessage(...)`, AutoIt receives it either as a pushed
+callback (`_WebView2_SetMessageCallback`) or by draining a queue
+(`_WebView2_PollWebMessage`). Both modes are AutoIt-native — no helper DLL required.
+
+```autoit
+; JavaScript side: window.chrome.webview.postMessage({type:'save', name:'Max'})
+
+; Push mode: register BEFORE navigating so early messages are not missed
+_WebView2_SetMessageCallback($aWebView, "_OnWebMessage")
+
+; Pull mode: drain the queue in the main loop (_WebView2_PollWebMessage pumps
+; the message loop so the COM event fires)
+Local $sMessage = _WebView2_PollWebMessage($aWebView)
+If Not @error Then ConsoleWrite("Got: " & $sMessage & @CRLF)
+```
+
+A full streaming demo (telemetry JSON every 100 ms, both receive modes) lives in
+[Examples/Example_WebMessage.au3](Examples/Example_WebMessage.au3); the pattern is
+described in detail on the [JavaScript Communication](docs/wiki/JavaScript-Communication.md) wiki page.
+
+**Option B: ExecuteScript polling (request/response alternative):**
 
 **JavaScript side:**
 ```javascript
@@ -334,9 +356,6 @@ Func _CheckPendingAction()
 EndFunc
 ```
 
-**Option B: WebMessage Callback (`window.chrome.webview.postMessage`):**
-See [Examples/Example_NativeWebView2_Basic.au3](Examples/Example_NativeWebView2_Basic.au3) for `_WebView2_SetMessageCallback($aWebView, "_OnWebMessage")`, which receives messages sent from JavaScript via `window.chrome.webview.postMessage("...")` (requires `WebView2Helper.dll` from `bin/`).
-
 ## Troubleshooting
 
 | Problem | Solution |
@@ -344,7 +363,7 @@ See [Examples/Example_NativeWebView2_Basic.au3](Examples/Example_NativeWebView2_
 | Runtime not installed | Use `_WebView2Runtime_CheckAndPromptInstall()` |
 | WebView2Loader.dll not found | Put the DLLs in the script directory or in a `bin/` or `Include/` folder (see [INSTALL.md](INSTALL.md)) |
 | Controller creation timeout | Ensure callback handles are global variables |
-| JavaScript communication fails | Use polling method with `getPendingAction()` |
+| JavaScript messages not received | Use the WebMessage bridge: register the callback before navigating and keep polling `_WebView2_PollWebMessage()` (see [Examples/Example_WebMessage.au3](Examples/Example_WebMessage.au3)) |
 | Modern website doesn't render | Verify Runtime is installed and up-to-date |
 
 ## Quality Checks (offline)

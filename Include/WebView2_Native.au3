@@ -56,6 +56,7 @@
 ; _WebView2_IsRuntimeInstalled
 ; _WebView2_GetLoaderDll
 ; _WebView2_SetMessageCallback
+; _WebView2_PollWebMessage
 ; _WebView2_SetNavigationCallback
 ; ===============================================================================================================================
 
@@ -972,13 +973,21 @@ EndFunc
 
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _WebView2_SetMessageCallback
-; Description ...: Set callback for web messages from JavaScript
+; Description ...: Register the AutoIt function that receives messages posted from
+;                  JavaScript (window.chrome.webview.postMessage)
 ; Syntax ........: _WebView2_SetMessageCallback($pWebView2, $fCallback)
 ; Parameters ....: $pWebView2 - Pointer to ICoreWebView2 or array from _WebView2_Create
-;                  $fCallback - Callback function: Func($sMessage)
+;                  $fCallback - Callback function name: Func($sMessage). The message is the
+;                               string the page posted, or the JSON form for JSON posts.
 ; Return values .: Success - True
 ;                  Failure - False and sets @error
 ; Author ........: Ralle1976
+; Remarks .......: Works without the helper DLL: registers the AutoIt-native
+;                  ICoreWebView2WebMessageReceivedEventHandler once per WebView2 instance
+;                  (the helper-DLL handler only posts a window message and can never call
+;                  an AutoIt callback). Every message is also queued, so
+;                  _WebView2_PollWebMessage can drain it independently. Register a
+;                  callback OR poll - doing both receives each message twice.
 ; ===============================================================================================================================
 Func _WebView2_SetMessageCallback($pWebView2, $fCallback)
     ; Handle array input
@@ -988,8 +997,56 @@ Func _WebView2_SetMessageCallback($pWebView2, $fCallback)
     ; Store callback
     $__g_fWV2_OnWebMessageReceived = $fCallback
 
-    ; Create and register handler
-    Local $pHandler = _WV2CB_CreateWebMessageHandler($fCallback)
+    ; Register the AutoIt-native WebMessageReceived event handler on this instance
+    If Not _WebView2_EnsureWebMessageEvent($pWebView2) Then Return SetError(2, 0, False)
+    Return True
+EndFunc
+
+; #FUNCTION# ====================================================================================================================
+; Name ..........: _WebView2_PollWebMessage
+; Description ...: Return the next message JavaScript posted via
+;                  window.chrome.webview.postMessage
+; Syntax ........: _WebView2_PollWebMessage($pWebView2)
+; Parameters ....: $pWebView2 - Pointer to ICoreWebView2 or array from _WebView2_Create
+; Return values .: Success - The message: the string the page posted, or the JSON form
+;                            for JSON posts
+;                  Failure - Empty string and sets @error:
+;                            1 - No message pending (or invalid input)
+;                            2 - Event registration failed
+; Author ........: Ralle1976
+; Remarks .......: Pumps Windows messages so the WebMessageReceived event fires even in
+;                  scripts without a GUI message loop, then pops the oldest queued
+;                  message. Messages are queued at most 64 deep (older ones are dropped
+;                  when a page posts faster than you poll).
+; ===============================================================================================================================
+Func _WebView2_PollWebMessage($vWebView2)
+    ; Accept both the _WebView2_Create array and a raw ICoreWebView2 pointer
+    If IsArray($vWebView2) And UBound($vWebView2) >= 3 Then $vWebView2 = $vWebView2[2]
+    If Not IsPtr($vWebView2) Or $vWebView2 = 0 Then Return SetError(1, 0, "")
+
+    If Not _WebView2_EnsureWebMessageEvent($vWebView2) Then Return SetError(2, 0, "")
+
+    ; Pump pending messages so the COM event handler can fire on the UI thread
+    Local $tMSG = DllStructCreate("hwnd hWnd;uint message;wparam wParam;lparam lParam;dword time;int pt[2]")
+    While _WV2CB_PeekMessage($tMSG, 0, 0, 0, 1)
+        _WV2CB_TranslateMessage($tMSG)
+        _WV2CB_DispatchMessage($tMSG)
+    WEnd
+
+    If $__g_iWV2_WebMessageCount <= 0 Then Return SetError(1, 0, "")
+    Local $sMessage = $__g_aWV2_WebMessages[0]
+    _WV2CB_ShiftWebMessageQueue()
+    Return $sMessage
+EndFunc
+
+; ===============================================================================================================================
+; Internal: register the shared WebMessageReceived event handler once per WebView2 instance
+; ===============================================================================================================================
+Func _WebView2_EnsureWebMessageEvent($pWebView2)
+    ; Already registered on this instance (a second add_ would fire the event twice)
+    If $__g_pWV2_WebMessageEventOn = $pWebView2 Then Return True
+
+    Local $pHandler = _WV2CB_CreateWebMessageReceivedHandler()
     If $pHandler = 0 Then Return SetError(2, 0, False)
 
     ; Get VTable
@@ -1007,6 +1064,7 @@ Func _WebView2_SetMessageCallback($pWebView2, $fCallback)
         Return SetError(3, $aResult[0], False)
     EndIf
 
+    $__g_pWV2_WebMessageEventOn = $pWebView2
     Return True
 EndFunc
 

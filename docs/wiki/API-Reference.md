@@ -591,8 +591,47 @@ Local $bOk = _WebView2_SetMessageCallback($aWebView, "_OnWebMessage")
 - `False` - Registration failed
 
 **Notes:**
-- Requires WebView2Helper.dll (from `bin/`)
+- AutoIt-native `ICoreWebView2WebMessageReceivedEventHandler` (direct vtable
+  call, `add_WebMessageReceived` at index 34) — no helper DLL required
+- Register the callback before navigating so early messages are not missed
+- Incoming messages are also stored in an internal queue, so polling with
+  `_WebView2_PollWebMessage` works independently of the callback
 - See the JavaScript Communication page for the full pattern
+
+---
+
+### _WebView2_PollWebMessage
+
+Returns the next message posted from JavaScript via
+`window.chrome.webview.postMessage` (pull mode of the WebMessage bridge).
+
+```autoit
+Local $sMessage = _WebView2_PollWebMessage($aWebView)
+If Not @error Then ConsoleWrite("Got: " & $sMessage & @CRLF)
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $vWebView2 | Array/Ptr | WebView2 handle array (or raw ICoreWebView2 pointer) |
+
+**Return Value:** The message as a string (strings arrive verbatim, JSON
+objects arrive as their JSON text). Sets @error:
+- 1 - invalid input or no message queued
+- 2 - the WebMessageReceived event could not be registered
+
+**Notes:**
+- AutoIt-native `ICoreWebView2WebMessageReceivedEventHandler` — no helper DLL
+  required (`add_WebMessageReceived` at index 34)
+- Pumps Windows messages (`PeekMessage`/`TranslateMessage`/`DispatchMessage`)
+  so the COM event fires on the UI thread without a GUI message loop
+- Incoming messages are buffered in a 64-entry FIFO queue; when the queue is
+  full, the oldest message is dropped
+- Register a callback (`_WebView2_SetMessageCallback`) OR poll — doing both
+  receives each message twice
+- See [Examples/Example_WebMessage.au3](../../Examples/Example_WebMessage.au3)
+  for a working streaming demo
 
 ---
 

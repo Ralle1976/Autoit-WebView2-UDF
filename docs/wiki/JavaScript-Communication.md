@@ -6,7 +6,14 @@ This guide explains how to communicate between AutoIt and JavaScript in WebView2
 
 ## Overview
 
-WebView2 UDF uses a **polling-based communication pattern** which is more reliable than COM callbacks in AutoIt's single-threaded environment.
+JavaScript and AutoIt communicate over two channels:
+
+1. **AutoIt → JavaScript:** `_WebView2_ExecuteScript()` calls a JS function
+   directly (synchronous, with return value).
+2. **JavaScript → AutoIt:** the page posts messages with
+   `window.chrome.webview.postMessage(...)`; AutoIt receives them through
+   `_WebView2_SetMessageCallback()` (push) or `_WebView2_PollWebMessage()`
+   (pull). Both are AutoIt-native — no helper DLL required.
 
 ```
 ┌─────────────────┐                    ┌─────────────────┐
@@ -16,9 +23,9 @@ WebView2 UDF uses a **polling-based communication pattern** which is more reliab
 │                 │  ExecuteScript()   │                 │
 │  Call JS ───────┼───────────────────►│  Function runs  │
 │                 │                    │                 │
-│                 │  getPendingAction()│                 │
-│  Poll ◄─────────┼────────────────────┤  Return action  │
-│  (every 100ms)  │                    │                 │
+│                 │  postMessage()     │                 │
+│  Callback/ ◄────┼────────────────────┤  Send message   │
+│  Poll           │  WebMessage event  │                 │
 └─────────────────┘                    └─────────────────┘
 ```
 
@@ -77,11 +84,80 @@ _WebView2_ExecuteScript($aWebView, 'setText("' & _JSEscape($sUserInput) & '")')
 
 ---
 
-## JavaScript → AutoIt (Polling Pattern)
+## JavaScript → AutoIt (WebMessage Bridge)
 
-Since JavaScript cannot directly call AutoIt functions, we use a polling mechanism.
+JavaScript cannot call AutoIt functions directly. The page posts a message
+with `window.chrome.webview.postMessage(...)`, and AutoIt receives it through
+the `WebMessageReceived` COM event — either as a pushed callback or by
+polling a queue. Both modes are AutoIt-native; no helper DLL is required.
 
 ### JavaScript Side
+
+```javascript
+// Strings arrive verbatim ...
+window.chrome.webview.postMessage("Hello from JavaScript");
+
+// ... and objects arrive as JSON text
+window.chrome.webview.postMessage({action: "save", name: "Max"});
+```
+
+### AutoIt Side: Push Mode (Callback)
+
+```autoit
+; Register BEFORE navigating so messages sent while the page loads are not missed
+_WebView2_SetMessageCallback($aWebView, "_OnWebMessage")
+
+Func _OnWebMessage($sMessage)
+    ; $sMessage is exactly what the page posted (objects arrive as JSON text)
+    If StringInStr($sMessage, '"save"') Then
+        Local $sName = _ExtractJSONValue($sMessage, "name")
+        _DoSave($sName)
+    EndIf
+EndFunc
+```
+
+The callback fires on the UI thread for every posted message; keep it short
+so the message loop stays responsive.
+
+### AutoIt Side: Pull Mode (Poll)
+
+If you prefer to own the control flow, drain the message queue in your main
+loop instead of registering a callback:
+
+```autoit
+Global $g_hPollTimer = TimerInit()
+
+While 1
+    Switch GUIGetMsg()
+        Case $GUI_EVENT_CLOSE
+            ExitLoop
+    EndSwitch
+
+    ; Drain the queue every 100 ms
+    If TimerDiff($g_hPollTimer) >= 100 Then
+        $g_hPollTimer = TimerInit()
+        While True
+            Local $sMessage = _WebView2_PollWebMessage($aWebView)
+            If @error Then ExitLoop ; queue empty
+            _HandleWebMessage($sMessage)
+        WEnd
+    EndIf
+WEnd
+```
+
+**Notes:**
+- `_WebView2_PollWebMessage` pumps Windows messages, so the COM event fires
+  even while your script is busy in its own loop.
+- The queue holds up to 64 messages; when full, the oldest message is dropped.
+- Register a callback OR poll — doing both receives each message twice.
+
+### Alternative: ExecuteScript Polling (Request/Response)
+
+Without the message bridge, AutoIt can ask the page for state via
+`_WebView2_ExecuteScript`: the page stores a pending action in a variable and
+returns it when asked.
+
+**JavaScript side:**
 
 ```javascript
 // Global variable to store pending actions
@@ -110,28 +186,11 @@ function onSaveClick() {
     };
     sendToAutoIt('save', formData);
 }
-
-function onExitClick() {
-    sendToAutoIt('exit', null);
-}
 ```
 
-### AutoIt Side
+**AutoIt side:**
 
 ```autoit
-Global $g_iLastPoll = TimerInit()
-Global Const $POLL_INTERVAL = 100  ; 100ms
-
-; Main loop
-While GUIGetMsg() <> $GUI_EVENT_CLOSE
-    ; Poll for JavaScript actions every 100ms
-    If TimerDiff($g_iLastPoll) > $POLL_INTERVAL Then
-        $g_iLastPoll = TimerInit()
-        _CheckPendingAction()
-    EndIf
-    Sleep(10)
-WEnd
-
 Func _CheckPendingAction()
     Local $sResult = _WebView2_ExecuteScript($g_aWebView, "getPendingAction()")
 
@@ -160,9 +219,18 @@ Func _CheckPendingAction()
 EndFunc
 ```
 
+This works, but costs one `ExecuteScript` round-trip per poll and can miss
+rapid messages between polls — prefer the WebMessage bridge for streaming
+values. A complete streaming demo lives in
+[Examples/Example_WebMessage.au3](../../Examples/Example_WebMessage.au3).
+
 ---
 
 ## Complete Example
+
+This complete contact-form example uses the ExecuteScript polling pattern
+(the WebMessage bridge above is the recommended streaming alternative;
+`Examples/Example_WebMessage.au3` is a complete bridge demo).
 
 ### HTML/JavaScript (ui/app.html)
 
@@ -373,4 +441,5 @@ function onInputChange(value) {
 
 - [API Reference](API-Reference.md) - Function documentation
 - [Examples](Examples.md) - More code examples
+- [Example_WebMessage.au3](../../Examples/Example_WebMessage.au3) - Working JavaScript → AutoIt streaming demo
 - [SQLiteManager](SQLiteManager.md) - Real-world example

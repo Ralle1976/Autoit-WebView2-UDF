@@ -17,6 +17,13 @@ All notable changes to the WebView2 UDF are documented here.
   completion detection now works without the helper DLL.
 - `docs/wiki/Troubleshooting.md`: entry for controller creation failing with
   HRESULT 0x802A000C when the helper DLL is missing.
+- `_WebView2_PollWebMessage($vWebView2)`: return the next message posted from
+  JavaScript via `window.chrome.webview.postMessage` (pull mode of the
+  WebMessage bridge). Pumps Windows messages so the COM event fires; incoming
+  messages are buffered in a 64-entry FIFO queue (oldest dropped when full).
+- `Examples/Example_WebMessage.au3`: streaming demo (telemetry JSON every
+  100 ms) covering both receive modes; run with `/proof` for a self-verifying
+  run (exit code 0 when callback and poll paths both delivered messages).
 
 ### Fixed
 
@@ -32,6 +39,11 @@ All notable changes to the WebView2 UDF are documented here.
   `_WebView2_NavigateToString` (the operation initiators), so
   `_WebView2_WaitForNavigation` can no longer miss an event that fired
   between the navigation call and the wait.
+- `_WebView2_SetMessageCallback` now actually works: it previously passed the
+  AutoIt function name as an HWND to the helper DLL (could never succeed); it
+  now registers the AutoIt-native `ICoreWebView2WebMessageReceivedEventHandler`
+  via `add_WebMessageReceived` (direct vtable call, index 34) — the
+  JavaScript→AutoIt message bridge no longer requires WebView2Helper.dll.
 
 ### Changed
 
