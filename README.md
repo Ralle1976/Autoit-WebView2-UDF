@@ -16,6 +16,7 @@ This UDF enables embedding modern web content into AutoIt3 GUI applications usin
 - **Chromium Engine**: Full HTML5, CSS3, ES6+ support
 - **Modern Framework Support**: React, Vue, Angular compatible
 - **JavaScript Integration**: Polling-based bidirectional communication
+- **Script Injection**: Inject JavaScript into every document via `_WebView2_AddScriptToExecuteOnDocumentCreated` — read values from pages that never call `postMessage`
 - **Content Capture**: Screenshot of the rendered page via `_WebView2_CapturePreview` (PNG/JPEG)
 - **Developer Tools**: Chrome DevTools (F12) for debugging
 - **GPU Acceleration**: Hardware-accelerated rendering
@@ -138,6 +139,7 @@ WebView2-UDF/
 │   ├── WebView2_Runtime.au3      ; Runtime detection/installation
 │   ├── WebView2_Callbacks.au3    ; COM callback handlers
 │   ├── WebView2_Capture.au3      ; PNG/JPEG capture of rendered content
+│   ├── WebView2_Script.au3       ; Script injection into every document
 │   └── WebView2_COM.au3          ; COM interface definitions
 │
 ├── src/                          ; C source of the helper DLL
@@ -202,6 +204,8 @@ WebView2-UDF/
 └── Examples/                     ; Basic examples
     ├── Example_NativeWebView2_Basic.au3
     ├── Example_CapturePreview.au3
+    ├── Example_ScriptInjection.au3 ; Read values from a page that never calls postMessage
+    ├── Example_WebMessage.au3
     └── Example_RuntimeCheck.au3
 ```
 
@@ -305,6 +309,14 @@ Rendered proof from an actual run (Runtime 158.0.4370.61):
 |----------|-------------|
 | `_WebView2_CapturePreview()` | Capture the rendered page into a PNG or JPEG image file |
 
+### Script Injection (WebView2_Script.au3, included by WebView2_Native.au3)
+
+| Function | Description |
+|----------|-------------|
+| `_WebView2_AddScriptToExecuteOnDocumentCreated()` | Inject JavaScript that runs in every document, before the page's own scripts |
+| `_WebView2_RemoveScriptToExecuteOnDocumentCreated()` | Remove a script added with `_WebView2_AddScriptToExecuteOnDocumentCreated()` |
+| `_WebView2_InjectValuePoller()` | Inject a poller that streams values from every document into AutoIt |
+
 ## JavaScript-AutoIt Communication
 
 ### From AutoIt to JavaScript
@@ -348,6 +360,33 @@ If Not @error Then ConsoleWrite("Got: " & $sMessage & @CRLF)
 A full streaming demo (telemetry JSON every 100 ms, both receive modes) lives in
 [Examples/Example_WebMessage.au3](Examples/Example_WebMessage.au3); the pattern is
 described in detail on the [JavaScript Communication](docs/wiki/JavaScript-Communication.md) wiki page.
+
+**Option C: Reading values from a page you do not own:** the bridge above needs the
+page to call `postMessage` itself. A third-party page never will, so inject a poller
+that reads the values for you:
+
+```autoit
+; Inject BEFORE navigating - it only affects documents created afterwards
+_WebView2_SetMessageCallback($aWebView, "_OnValues")
+Local $aPaths = ["speed", "dist"]
+Local $sId = _WebView2_InjectValuePoller($aWebView, $aPaths, 100)
+_WebView2_Navigate($aWebView, "https://example.com/dashboard")
+
+Func _OnValues($sJson)
+    ConsoleWrite("values: " & $sJson & @CRLF)   ; {"speed":42,"dist":120}
+EndFunc
+```
+
+The injected script runs in every document before the page's own scripts, so it works
+on pages that know nothing about AutoIt. Only the top-level document reports, so a
+page with frames does not send duplicates. See
+[Examples/Example_ScriptInjection.au3](Examples/Example_ScriptInjection.au3) for a
+runnable demo.
+
+![Script injection proof](docs/assets/scriptinjection-proof.png)
+
+*Rendered proof: the values above were read out of this page by the injected poller.
+The page itself never calls `window.chrome.webview.postMessage`.*
 
 **Option B: ExecuteScript polling (request/response alternative):**
 

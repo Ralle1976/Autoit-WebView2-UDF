@@ -139,6 +139,9 @@ function main() {
     section('JavaScript and bridge tests');
     if (!runNodeScript('tests/lib/js-bridge-tests.js')) failed++;
 
+    section('Script injection tests');
+    if (!runNodeScript('tests/lib/script-injection-tests.js')) failed++;
+
     section('Extension CSP tests');
     if (!runNodeScript('tests/lib/extension-csp-tests.js')) failed++;
 

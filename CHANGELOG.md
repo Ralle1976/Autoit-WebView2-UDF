@@ -6,6 +6,31 @@ All notable changes to the WebView2 UDF are documented here.
 
 ### Added
 
+- `_WebView2_AddScriptToExecuteOnDocumentCreated($vWebView2, $sJavaScript [, $iTimeout])`:
+  injects JavaScript that runs in **every** document the WebView2 loads, before the
+  page's own scripts (`ICoreWebView2::AddScriptToExecuteOnDocumentCreated`). Returns
+  the id of the injected script. No helper DLL is needed — the completion handler is
+  AutoIt-native, like the navigation and WebMessage handlers.
+- `_WebView2_RemoveScriptToExecuteOnDocumentCreated($vWebView2, $sScriptId)`: removes a
+  script added with `_WebView2_AddScriptToExecuteOnDocumentCreated`.
+- `_WebView2_InjectValuePoller($vWebView2, $aPaths [, $iIntervalMs])`: injects a poller
+  that reads values from every document and posts them to AutoIt over the WebMessage
+  bridge. This is the shortest way to read values out of a page the application does
+  not own — the page needs no cooperation and never calls `postMessage` itself.
+  Paths are property paths relative to the page window (`"speed"`, `"telemetry.speed"`);
+  a path that is not an identifier path is rejected.
+- `Include/WebView2_Script.au3`: new module holding the script-injection API (included
+  by `WebView2_Native.au3`).
+- `Examples/Example_ScriptInjection.au3`: runnable demo of the value poller. Run it
+  with `/proof` for a self-verifying run (exit code 0 when values arrived).
+- `tests/lib/script-injection-tests.js`: offline tests that extract the injected
+  JavaScript from the UDF, run it against a fake page and check what it posts —
+  including that child frames stay silent, that a missing value becomes `null`,
+  that a page without the message bridge does not break the poller, and that the
+  path pattern rejects injection attempts.
+- `docs/assets/scriptinjection-proof.png`: rendered proof of the value poller reading
+  `speed` and `dist` out of a page that never calls `postMessage`.
+
 - `_WebView2_SetFocus($vController [, $sReason])`: moves keyboard focus to the
   WebView2 control via `ICoreWebView2Controller::MoveFocus` (reasons:
   `programmatic`, `next`, `previous`). A WebView2 control never receives

@@ -856,6 +856,137 @@ _WebView2_CapturePreview($aWebView, @ScriptDir & "\page.jpg", _
 
 ---
 
+## Script Injection (WebView2_Script.au3)
+
+Functions that inject JavaScript into the documents the WebView2 loads. The file is
+included by `WebView2_Native.au3`, so including the native UDF is enough.
+
+Use these when the page does not cooperate - for example when you want to read values
+out of a third-party page that knows nothing about `window.chrome.webview`.
+
+### _WebView2_AddScriptToExecuteOnDocumentCreated
+
+Adds JavaScript to the list of scripts that run in every document, before the page's own
+scripts are executed.
+
+```autoit
+Local $sId = _WebView2_AddScriptToExecuteOnDocumentCreated($aWebView, "window.myFlag = 1;")
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $vWebView2 | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
+| $sJavaScript | String | The script to inject |
+| $iTimeout | Integer | (Optional) Maximum wait in ms for the completion handler. Default: 5000 |
+
+**Return Value:**
+- Success: the id of the injected script (a string)
+- Failure: empty string with @error:
+  - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 empty script)
+  - 2 = Handler could not be created
+  - 3 = COM call failed (@extended = HRESULT)
+  - 4 = The completion handler did not arrive within $iTimeout
+  - 5 = The runtime rejected the script (@extended = HRESULT)
+
+**Notes:**
+- Call it **before** navigating - it only affects documents created afterwards
+- The script runs after the global object exists but before the HTML document is parsed
+- It is injected into every top-level document and every child frame
+- A page that runs in a sandbox or under a restrictive Content-Security-Policy can limit
+  what the injected script is allowed to do
+- No helper DLL is needed - the completion handler is AutoIt-native
+
+**Example:**
+```autoit
+; Prepare every page before it loads
+_WebView2_AddScriptToExecuteOnDocumentCreated($aWebView, _
+    "window.__ready = true;")
+
+_WebView2_Navigate($aWebView, "https://example.com")
+```
+
+---
+
+### _WebView2_RemoveScriptToExecuteOnDocumentCreated
+
+Removes a script that was added with `_WebView2_AddScriptToExecuteOnDocumentCreated`.
+
+```autoit
+Local $bOk = _WebView2_RemoveScriptToExecuteOnDocumentCreated($aWebView, $sId)
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $vWebView2 | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
+| $sScriptId | String | The id returned by `_WebView2_AddScriptToExecuteOnDocumentCreated` |
+
+**Return Value:**
+- Success: `True`
+- Failure: `False` with @error:
+  - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 empty id)
+  - 2 = COM call failed (@extended = HRESULT)
+
+**Example:**
+```autoit
+Local $sId = _WebView2_AddScriptToExecuteOnDocumentCreated($aWebView, $sScript)
+; ... later
+_WebView2_RemoveScriptToExecuteOnDocumentCreated($aWebView, $sId)
+```
+
+---
+
+### _WebView2_InjectValuePoller
+
+Injects a poller that reads values from every document the WebView2 loads and posts them
+to AutoIt over the WebMessage bridge. This is the shortest way to read values out of a
+page you do not own.
+
+```autoit
+Local $aPaths = ["speed", "dist"]
+Local $sId = _WebView2_InjectValuePoller($aWebView, $aPaths, 100)
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $vWebView2 | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
+| $aPaths | Array | Property paths relative to the page window, e.g. `"speed"`, `"dist"`, `"telemetry.speed"` |
+| $iIntervalMs | Integer | (Optional) Poll interval in milliseconds. Default: 100, clamped to 10..60000 |
+
+**Return Value:**
+- Success: the id of the injected script (a string)
+- Failure: empty string with @error:
+  - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 no paths, 3 invalid path, 4 invalid interval)
+  - 2 = The script could not be added (@extended = error of `_WebView2_AddScriptToExecuteOnDocumentCreated`)
+
+**Notes:**
+- Call it **before** navigating
+- Each tick posts one JSON object, e.g. `{"speed":42,"dist":120}`
+- Receive it with `_WebView2_SetMessageCallback` or `_WebView2_PollWebMessage`
+- Only the top-level document reports, so a page with frames does not send duplicates
+- A path must consist of identifier and array-index parts only; anything else is rejected
+- Values from the page are **untrusted** input - see [SECURITY.md](../../SECURITY.md)
+
+**Example:**
+```autoit
+#include "Include\WebView2_Native.au3"
+
+_WebView2_SetMessageCallback($aWebView, "_OnValues")
+_WebView2_InjectValuePoller($aWebView, ["speed", "dist"], 100)
+_WebView2_Navigate($aWebView, "https://example.com/dashboard")
+
+Func _OnValues($sJson)
+    ConsoleWrite("values: " & $sJson & @CRLF)
+EndFunc
+```
+
+---
+
 ### _WebView2_JsonEscape
 
 Escapes a string for use inside a JSON or JavaScript string literal.

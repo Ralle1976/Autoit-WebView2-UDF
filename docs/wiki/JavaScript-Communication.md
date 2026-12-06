@@ -151,6 +151,61 @@ WEnd
 - The queue holds up to 64 messages; when full, the oldest message is dropped.
 - Register a callback OR poll — doing both receives each message twice.
 
+---
+
+## Reading Values From a Page You Do Not Own
+
+The bridge above needs the page to call `window.chrome.webview.postMessage(...)`.
+A third-party page does not know about it — there is no way to make it cooperate.
+
+`_WebView2_InjectValuePoller()` solves that: it injects a script into **every**
+document the WebView2 loads, before the page's own scripts run. The injected
+script reads the values you name and posts them to AutoIt over the same bridge.
+
+```autoit
+#include "Include\WebView2_Native.au3"
+
+; Register the receiver and inject the poller BEFORE navigating
+_WebView2_SetMessageCallback($aWebView, "_OnValues")
+
+Local $aPaths = ["speed", "dist"]
+Local $sId = _WebView2_InjectValuePoller($aWebView, $aPaths, 100)
+
+_WebView2_Navigate($aWebView, "https://example.com/dashboard")
+
+Func _OnValues($sJson)
+    ; {"speed":42,"dist":120}
+    ConsoleWrite("values: " & $sJson & @CRLF)
+EndFunc
+```
+
+**How it works**
+
+| Step | What happens |
+|------|--------------|
+| Injection | The script runs after the page's global object exists, before the HTML is parsed |
+| Polling | Every 100 ms it reads the named paths and posts one JSON object |
+| Frames | Only the top-level document reports, so a page with frames does not send duplicates |
+| Cleanup | `_WebView2_RemoveScriptToExecuteOnDocumentCreated($aWebView, $sId)` removes it again |
+
+**Path syntax**
+
+A path is a dot-separated chain relative to the page window: `speed`,
+`telemetry.speed`, `items.0.name`. Only identifier and array-index parts are
+accepted; anything else is rejected, so a path can never inject code. A value
+that does not exist is reported as `null` instead of failing the whole tick.
+
+**Caveats**
+- The injection only affects documents created **after** the call — inject before navigating.
+- A page that runs in a sandbox or under a restrictive Content-Security-Policy can
+  limit what the injected script is allowed to do.
+- Values read from a page are **untrusted** input — see [SECURITY.md](../../SECURITY.md).
+- `_WebView2_ExecuteScript()` still needs the page to cooperate; use the poller
+  when it does not.
+
+A runnable demo is in
+[Examples/Example_ScriptInjection.au3](https://github.com/Ralle1976/Autoit-WebView2-UDF/blob/main/Examples/Example_ScriptInjection.au3).
+
 ### Alternative: ExecuteScript Polling (Request/Response)
 
 Without the message bridge, AutoIt can ask the page for state via

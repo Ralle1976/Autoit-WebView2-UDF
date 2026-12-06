@@ -5,6 +5,7 @@
 #include "WebView2_Callbacks.au3"
 #include "WebView2_Capture.au3"
 #include "WebView2_Runtime.au3"
+#include "WebView2_Script.au3"
 
 ; #INDEX# =======================================================================================================================
 ; Title .........: WebView2_Native
