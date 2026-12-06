@@ -220,6 +220,6 @@ Yes! Pull requests are welcome. Please:
 
 ## See Also
 
-- [[Troubleshooting]] - Detailed problem solutions
-- [[API Reference]] - Function documentation
-- [[Examples]] - Code examples
+- [Troubleshooting](Troubleshooting.md) - Detailed problem solutions
+- [API Reference](API-Reference.md) - Function documentation
+- [Examples](Examples.md) - Code examples

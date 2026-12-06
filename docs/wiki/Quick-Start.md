@@ -228,7 +228,7 @@ WEnd
 
 ## Next Steps
 
-- [[Examples]] - More detailed examples
-- [[API Reference]] - All available functions
-- [[JavaScript Communication]] - Advanced communication patterns
-- [[SQLiteManager]] - Full application example
+- [Examples](Examples.md) - More detailed examples
+- [API Reference](API-Reference.md) - All available functions
+- [JavaScript Communication](JavaScript-Communication.md) - Advanced communication patterns
+- [SQLiteManager](SQLiteManager.md) - Full application example

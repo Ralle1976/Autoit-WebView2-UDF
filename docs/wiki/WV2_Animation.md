@@ -237,6 +237,6 @@ _WV2Anim_ExecuteJS("WV2Animation.animateNumber('#counter', 0, 100, 2000)")
 
 ## See Also
 
-- [[Home]] - Main documentation
-- [[WV2React Framework]] - UI components
-- [[WV2_Chart]] - Chart extension
+- [Home](Home.md) - Main documentation
+- [WV2React Framework](WV2React-Framework.md) - UI components
+- [WV2_Chart](WV2_Chart.md) - Chart extension

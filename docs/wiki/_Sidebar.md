@@ -1,32 +1,32 @@
 ## Navigation
 
 ### Getting Started
-- [[Home]]
-- [[Installation]]
-- [[Quick Start]]
+- [Home](Home.md)
+- [Installation](Installation.md)
+- [Quick Start](Quick-Start.md)
 
 ### Documentation
-- [[API Reference]]
-- [[JavaScript Communication]]
-- [[Examples]]
+- [API Reference](API-Reference.md)
+- [JavaScript Communication](JavaScript-Communication.md)
+- [Examples](Examples.md)
 
 ### Advanced
-- [[Multiple Instances]]
-- [[Custom User Data]]
-- [[DevTools Integration]]
+- [Multiple Instances](Examples.md)
+- [Custom User Data](Examples.md)
+- [DevTools Integration](Examples.md)
 
 ### Showcase
-- [[SQLiteManager]]
-- [[ERD Visualization]]
-- [[WV2React Framework]]
+- [SQLiteManager](SQLiteManager.md)
+- [ERD Visualization](SQLiteManager.md)
+- [WV2React Framework](WV2React-Framework.md)
 
 ### Extensions
-- [[WV2_Chart]]
-- [[WV2_Animation]]
+- [WV2_Chart](WV2_Chart.md)
+- [WV2_Animation](WV2_Animation.md)
 
 ### Help
-- [[Troubleshooting]]
-- [[FAQ]]
+- [Troubleshooting](Troubleshooting.md)
+- [FAQ](FAQ.md)
 
 ---
 

@@ -237,6 +237,6 @@ function generateMermaidERD() {
 
 ## Learn More
 
-- [[JavaScript Communication]] - Communication patterns used
-- [[API Reference]] - WebView2 functions used
-- [[ERD Visualization]] - ERD implementation details
+- [JavaScript Communication](JavaScript-Communication.md) - Communication patterns used
+- [API Reference](API-Reference.md) - WebView2 functions used
+- [ERD Visualization](SQLiteManager.md) - ERD implementation details

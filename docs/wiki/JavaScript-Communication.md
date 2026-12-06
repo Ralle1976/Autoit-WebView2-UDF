@@ -371,6 +371,6 @@ function onInputChange(value) {
 
 ## See Also
 
-- [[API Reference]] - Function documentation
-- [[Examples]] - More code examples
-- [[SQLiteManager]] - Real-world example
+- [API Reference](API-Reference.md) - Function documentation
+- [Examples](Examples.md) - More code examples
+- [SQLiteManager](SQLiteManager.md) - Real-world example

@@ -457,6 +457,6 @@ ReactFramework\Examples\StandortManager.au3
 
 ## Siehe auch
 
-- [[API Reference]]
-- [[JavaScript Communication]]
-- [[Examples]]
+- [API Reference](API-Reference.md)
+- [JavaScript Communication](JavaScript-Communication.md)
+- [Examples](Examples.md)

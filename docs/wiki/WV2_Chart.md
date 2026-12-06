@@ -186,6 +186,6 @@ _WV2Chart_Create("custom", $WV2CHART_TYPE_LINE, $aLabels, $aDatasets, $sOptions)
 
 ## See Also
 
-- [[Home]] - Main documentation
-- [[WV2React Framework]] - UI components
-- [[WV2_Animation]] - Animation extension
+- [Home](Home.md) - Main documentation
+- [WV2React Framework](WV2React-Framework.md) - UI components
+- [WV2_Animation](WV2_Animation.md) - Animation extension

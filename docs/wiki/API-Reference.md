@@ -834,6 +834,6 @@ _WebView2_ExecuteScript($aWebView, "showMessage(" & _WebView2_JsonQuote($sUser) 
 
 ## See Also
 
-- [[JavaScript Communication]] - Communication patterns
-- [[Examples]] - Code examples
-- [[Troubleshooting]] - Common issues
+- [JavaScript Communication](JavaScript-Communication.md) - Communication patterns
+- [Examples](Examples.md) - Code examples
+- [Troubleshooting](Troubleshooting.md) - Common issues

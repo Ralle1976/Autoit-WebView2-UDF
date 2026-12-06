@@ -358,6 +358,6 @@ If these solutions don't help:
 
 ## See Also
 
-- [[Installation]] - Setup instructions
-- [[FAQ]] - Frequently asked questions
-- [[API Reference]] - Function documentation
+- [Installation](Installation.md) - Setup instructions
+- [FAQ](FAQ.md) - Frequently asked questions
+- [API Reference](API-Reference.md) - Function documentation

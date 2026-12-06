@@ -243,6 +243,6 @@ Local $aWebView = _WebView2_Create($hGUI, 0, 0, 800, 600, $sUserDataFolder)
 
 ## Next Steps
 
-- [[Quick Start]] - Create your first WebView2 application
-- [[API Reference]] - Explore all available functions
-- [[Examples]] - Learn from code examples
+- [Quick Start](Quick-Start.md) - Create your first WebView2 application
+- [API Reference](API-Reference.md) - Explore all available functions
+- [Examples](Examples.md) - Learn from code examples

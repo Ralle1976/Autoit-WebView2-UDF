@@ -295,7 +295,7 @@ WEnd
 _WebView2_Close($aWebView)
 
 Func _CreateAccelerators()
-    Local $aAccel[1][2] = [["{F12}", $btnDevTools]]
+    Local $aAccel[1][2] = [ ["{F12}", $btnDevTools] ]
     Return $aAccel
 EndFunc
 ```
@@ -332,7 +332,7 @@ _WebView2_Close($aWebView2)
 
 ## See Also
 
-- [[Quick Start]] - Getting started guide
-- [[API Reference]] - Complete function list
-- [[JavaScript Communication]] - JS ↔ AutoIt patterns
-- [[SQLiteManager]] - Full application example
+- [Quick Start](Quick-Start.md) - Getting started guide
+- [API Reference](API-Reference.md) - Complete function list
+- [JavaScript Communication](JavaScript-Communication.md) - JS ↔ AutoIt patterns
+- [SQLiteManager](SQLiteManager.md) - Full application example
