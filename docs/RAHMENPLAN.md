@@ -56,7 +56,7 @@ Gemessen wird an zwei realen Referenzprodukten:
 | P1 | Console-Rauschen: Trace-Zeilen je `_WebView2_ExecuteScript`-Aufruf | erledigt in Wave 3: gemeldet wird nur ein gescheitertes Script und ein verworfenes verspätetes Ergebnis |
 | P1 | Die AutoIt-Seite hat keine ausführbaren Tests, nur eine Syntaxprüfung | Grundstein in Wave 3; zehn Selbsttests mit 561 Prüfungen je Architektur in der Test-Welle (`tests/README.md`) |
 | P2 | Script-Dialoge (`alert` / `confirm` / `prompt` blockieren die Seite) | **Wave 4 — erste Funktion in diesem Branch** |
-| P2 | `NewWindowRequested` (`target="_blank"`), Abbruch in `NavigationStarting` | offen |
+| P2 | `NewWindowRequested` (`target="_blank"`) | **erledigt in dieser Welle**: `_WebView2_SetNewWindowPolicy` (blockieren / Runtime entscheiden lassen / Systembrowser / Rückruf je Anfrage); Abbruch in `NavigationStarting` bleibt offen |
 | P2 | Globale Singletons: ein verspätetes Ergebnis nach einem Timeout kann beim rohen `_WebView2_ExecuteScript` als Ergebnis des nächsten Aufrufs zurückkommen (gemessen). Die Funktionen der Seiten-Interaktion sind durch die Nummer im Ergebnis geschützt. Fix-Skizze: vor jedem Start einmal Nachrichten pumpen und eine bereits fertige Antwort verwerfen; das schließt nur die Lage „Antwort liegt schon bereit". Ein Script, das noch läuft, ist ohne Kennzeichnung nicht von dem des eigenen Aufrufs zu unterscheiden | dokumentiert in Funktions-Doku und `SECURITY.md`; Fix offen |
 | P2 | `$fCallback` von `_WebView2_ExecuteScriptAsync` wird nie aufgerufen (dokumentiert, nicht behoben) | offen |
 | P2 | Ursprungs-Bindung: Eingaben nur an ein Dokument mit erwarteter Adresse (heute Rezept in der Doku) | offen |
@@ -116,7 +116,7 @@ mittlerweile auch — neuen Code nehmen sie nicht mehr auf, nur Umzüge heraus.
 |---|---|---|
 | Wave 2 | Script-Injection, Value-Poller | abgeschlossen |
 | Wave 3 | Seiten-Interaktion, JSON-Dekoder, Schicht für Script-Ausführung, Grundstein AutoIt-Selbsttests | abgeschlossen |
-| Wave 4 | Script-Dialoge, zwei Instanzen in einem Prozess, Erzeugung ohne Hängbleiben (Test-Welle: zehn Selbsttests, Live-Matrix x64 und x86); `NewWindowRequested`, `NavigationStarting` offen | teilweise |
+| Wave 4 | Script-Dialoge, zwei Instanzen in einem Prozess, Erzeugung ohne Hängbleiben (Test-Welle: zehn Selbsttests, Live-Matrix x64 und x86), `NewWindowRequested`; `NavigationStarting` offen | teilweise |
 | Release | Tag v2.1.0 | Entscheidung des Maintainers; kein automatisches Publish |
 
 ## 7. Kritik und Entscheidungen

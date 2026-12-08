@@ -18,8 +18,6 @@
 
 - Page interaction, next steps: setters for text, attribute and property; frames and
   shadow DOM
-- `NewWindowRequested` (`target="_blank"`): decide whether a new window opens in the
-  same WebView2, the default browser or not at all
 - Cancel a navigation in `NavigationStarting` (allow-list of origins)
 - `_WebView2_ExecuteScript()` returns the late answer of a script that timed out as the
   result of the next call (the page interaction functions already drop it)

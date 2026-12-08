@@ -149,7 +149,8 @@ einer AutoIt-UDF für den Windows-Desktop; die Arbeit erfolgte inline.
 
 ## 8. Restlücken
 
-1. **`NewWindowRequested`** und **`NavigationStarting` abbrechen** bleiben offen
+1. **`NewWindowRequested`** — erledigt in Wave 5 (`_WebView2_SetNewWindowPolicy`, Branch
+   `fleet/job-mxejpc3u-62c0de`). **`NavigationStarting` abbrechen** bleibt offen
    (RAHMENPLAN, Wave 4 „teilweise").
 2. **Erzeugungszustand prozessweit:** Instanzen nacheinander erzeugen; ein zweiter Aufruf
    aus einem WebView2-Rückruf heraus antwortet Fehler 6.

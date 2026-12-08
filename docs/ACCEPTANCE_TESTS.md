@@ -82,9 +82,22 @@ die Demo-Seite ist `PageInteraction_Page.au3`.
 | AT-40 | Regression | PageInteraction 121 und ScriptDialogs 51 `PASS`-Zeilen, Exit-Code 0; `Example_ScriptInjection.au3 /proof` und `Example_WebMessage.au3 /proof` grün | — |
 | AT-41 | `twoinstances.png`, `livesmoke-proof.png`, `scriptdialogs-proof.png`, `scriptinjection-proof.png` | ein frischer, kontextloser Betrachter vergibt `PASS` gegen `DESIGN.md`, kein `REJECT: AI-SLOP` | — |
 
+## G — Wave 5: neue Fenster
+
+| ID | Prüfung | Erwartet | Spez |
+|---|---|---|---|
+| AT-42 | `tests/au3/NewWindowSelfTest.au3` (ohne Browser) | 57 `PASS`-Zeilen: die drei Politik-Texte gelten, `""` und eine Zahl werden abgelehnt; „deny" blockiert jede Anfrage, „allow" lässt die Runtime entscheiden, „browser" meldet nur eine Web-Adresse (http/https) als Systembrowser-Wechsel; Funktionsname und -referenz entscheiden je Anfrage gleich, nur ein explizites `True` öffnet; der Rückruf bekommt Adresse und Nutzerentscheidung zeichengleich — inklusive Anführungszeichen, U+2028 und NUL — in dieser Reihenfolge; ein undefinierter Rückrufname blockiert und meldet 1/1; ungültige Eingaben (1/1, 1/2) kommen ohne jede Instanzberührung an | — |
+| AT-43 | `AutoIt3_x64.exe Examples/Example_NewWindow.au3 /proof <Verzeichnis>` | Exit-Code 0; 30 `PASS`-Zeilen, keine `FAIL`-Zeile; `report.txt` endet mit `RESULT: ALL CHECKS PASSED`; `newwindow.png` beginnt mit `89504E47` | — |
+| AT-44 | dasselbe mit `AutoIt3.exe` (x86) | Exit-Code 0 und dieselben 30 `PASS`-Zeilen | — |
+| AT-45 | Berichtzeilen | abgelehnte Eingabe ohne Fenster (1/1, 1/2); „deny": `window.open()` liest `null`, das Fenster entsteht nie, nachfolgende Navigation läuft; Rückruf: eine Anfrage, ein Rückruf, die Adresse kommt zeichengleich, ein zweites `window.open()` ein zweiter Rückruf; „browser": die zweite Zeile meldet den Systembrowser-Wechsel, im Fenster bleibt dieselbe Seite; ein Ereignis während `_WebView2_WaitForElement` lässt das Warten mit Fehler 3 im Budget enden (gemessen, nicht verlängert) | — |
+| AT-46 | Regression | `run_checks.py --autoit3` meldet elf Selbsttests, darunter Dialog und MessageQueue unverändert; Stichprobe `Example_ScriptDialogs.au3 /proof` x64 bleibt bei 51 `PASS`-Zeilen, Exit-Code 0 | — |
+| AT-47 | Gates | `run_checks.py --au3check --autoit3` und `node tests/run-tests.js` grün; die Oberflächen-Prüfung zählt die neue Funktion: 16 UDF-Dateien, 49 Funktionen ↔ 53 README-Zeilen ↔ 49 Wiki-Abschnitte | — |
+| AT-48 | `newwindow-proof.png` | ein frischer, kontextloser Betrachter vergibt `PASS` gegen `DESIGN.md`, kein `REJECT: AI-SLOP` | — |
+
 
 ## Beleg
 
 Die Ergebnisse des Laufs stehen in `docs/RELEASE_CHECKLIST.md` und in
 `docs/wave-3-Autoit-WebView2-UDF.md`; die der zwei Instanzen, der Erzeugung und des
-Instanz-Arguments in `docs/wave-4-Autoit-WebView2-UDF.md`.
+Instanz-Arguments in `docs/wave-4-Autoit-WebView2-UDF.md`; die der neuen Fenster in
+`docs/wave-5-Autoit-WebView2-UDF.md`.

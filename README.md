@@ -18,6 +18,7 @@ This UDF enables embedding modern web content into AutoIt3 GUI applications usin
 - **JavaScript Integration**: Polling-based bidirectional communication
 - **Script Injection**: Inject JavaScript into every document via `_WebView2_AddScriptToExecuteOnDocumentCreated` — read values from pages that never call `postMessage`
 - **Page Interaction**: Wait for an element, read its text, value, attribute or property, fill form fields and click — eight functions (`_WebView2_WaitForElement`, `_WebView2_SetElementValue`, `_WebView2_ClickElement`, …) that quote what they pass to the page and report what the page answers
+- **New Windows**: Decide what a `window.open()` or `target="_blank"` request does - block it (default, as Playwright and Puppeteer do), let the runtime decide, open a web address in the system browser, or decide per request in an AutoIt function (`_WebView2_SetNewWindowPolicy`)
 - **Script Dialogs**: Answer `alert`, `confirm` and `prompt` without a human click — dismiss them (the default, as Playwright and Puppeteer do), accept them, or decide per dialog in an AutoIt function (`_WebView2_SetScriptDialogCallback`)
 - **Content Capture**: Screenshot of the rendered page via `_WebView2_CapturePreview` (PNG/JPEG)
 - **Developer Tools**: Chrome DevTools (F12) for debugging
@@ -150,6 +151,7 @@ WebView2-UDF/
 │   ├── WebView2_Dom.au3             ; Page interaction: wait for, read, fill and click elements
 │   ├── WebView2_DomScripts.au3      ; The script templates WebView2_Dom.au3 sends to the page
 │   ├── WebView2_Dialog.au3          ; Answer JavaScript dialogs (alert, confirm, prompt)
+│   ├── WebView2_NewWindow.au3       ; Decide what a page's window.open() request does
 │   ├── WebView2_Capture.au3         ; PNG/JPEG capture of rendered content
 │   └── WebView2_Script.au3          ; Script injection into every document
 │
@@ -399,6 +401,12 @@ failures through `@error`/`@extended` (see [Working with page elements](#working
 |----------|-------------|
 | `_WebView2_SetScriptDialogCallback()` | Answer `alert`, `confirm`, `prompt` and `beforeunload`: dismiss (default), accept, or decide per dialog in an AutoIt function |
 
+### New Windows (WebView2_NewWindow.au3, included by WebView2_Native.au3)
+
+| Function | Description |
+|----------|-------------|
+| `_WebView2_SetNewWindowPolicy()` | Decide what a page's `window.open()` / `target="_blank"` request does: block (default), let the runtime decide, open web addresses in the system browser, or decide per request in an AutoIt function |
+
 ### Content Capture (WebView2_Capture.au3, included by WebView2_Native.au3)
 
 | Function | Description |
@@ -625,12 +633,49 @@ policies on one page. `/proof <directory>` writes `report.txt` and
 
 It is taken before the two checks of the capture itself, so it counts 49 of the 51.
 
+### Deciding about new windows
+
+A page that calls `window.open()` or carries a link with `target="_blank"` asks the runtime
+for a new window. Without a handler the runtime opens it wherever it decides - outside
+your GUI, outside your control. One line decides — install it after `_WebView2_Create()`:
+
+```autoit
+_WebView2_SetNewWindowPolicy($aWebView)                          ; block every new window
+; _WebView2_SetNewWindowPolicy($aWebView, "allow")               ; let the runtime decide
+; _WebView2_SetNewWindowPolicy($aWebView, "browser")             ; web addresses go to the system browser
+```
+
+The default blocks: no window is created, `window.open()` returns `null` to the page. The
+`browser` policy opens an address the page asked for in the system browser instead - but
+only http and https, and only when the address carries no quotes, whitespace or control
+characters: a page controls this text, and the browser would follow it anywhere. To decide
+per request, name an AutoIt function:
+
+```autoit
+Func _OnNewWindow($sUri, $bUserInitiated)
+    ; $bUserInitiated is True when a click asked for the window, not a script timer
+    If $sUri = "https://example.com/signup" Then Return True   ; let this one open
+    Return False                                               ; block
+EndFunc
+
+_WebView2_SetNewWindowPolicy($aWebView, "_OnNewWindow")
+```
+
+The callback runs on the UI thread while the page waits. It must not call a WebView2
+function - decide and return. Unlike the dialog policy this works on a document that is
+already loaded: the runtime asks for every new window. Errors are `1/1` (no WebView2),
+`1/2` (not a policy) and `2/1` (the event could not be registered).
+
+[Examples/Example_NewWindow.au3](Examples/Example_NewWindow.au3) shows the policies on one
+page. `/proof <directory>` writes `report.txt` and `newwindow.png`.
+
 ## Troubleshooting
 
 | Problem | Solution |
 |---------|----------|
 | Runtime not installed | Use `_WebView2Runtime_CheckAndPromptInstall()` |
 | Page hangs on `alert()` or `confirm()` | Install `_WebView2_SetScriptDialogCallback()` after `_WebView2_Create()` and before the first navigation; a page that is already loaded keeps its dialogs |
+| Popups open outside the window | Install `_WebView2_SetNewWindowPolicy()` - the default blocks every `window.open()` request, `"browser"` sends web addresses to the system browser |
 | WebView2Loader.dll not found | Put the DLLs in the script directory or in a `bin/` or `Include/` folder (see [INSTALL.md](INSTALL.md)) |
 | `_WebView2_Create()` answers error 7 | The user data folder is a file or lies below one. Use a folder the user can write to |
 | `_WebView2_Create()` answers error 3 or 4 with `@extended = 2` | Each step waited 60 seconds; a machine under full load needs up to 21 seconds for one (measured), so close what keeps the processor busy. A refused creation answers its HRESULT at once — unless an older `WebView2Helper.dll` is found first; use the one that ships in `bin/` |

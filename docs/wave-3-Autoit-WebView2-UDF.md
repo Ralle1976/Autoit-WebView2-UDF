@@ -101,8 +101,9 @@ oder Werte erscheinen nicht auf der Console).
 
 ## 6. Restlücken für Wave 4/5
 
-1. **`NewWindowRequested`** (`target="_blank"`): heute entscheidet die Runtime selbst.
-   Eine Funktion für „im selben Fenster / Standardbrowser / ignorieren" fehlt.
+1. **`NewWindowRequested`** — erledigt in Wave 5 (`_WebView2_SetNewWindowPolicy`, Branch
+   `fleet/job-mxejpc3u-62c0de`): blockieren / Runtime entscheiden lassen / Systembrowser /
+   Rückruf je Anfrage.
 2. **`NavigationStarting` abbrechen**: eine Allow-List von Ursprüngen wäre der nächste
    Sicherheitsbaustein (die Doku nennt heute nur das Rezept mit `_WebView2_GetSource`).
 3. **`_WebView2_ExecuteScript` und verspätete Antworten**: die Seiten-Interaktion ist

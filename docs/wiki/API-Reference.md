@@ -1552,6 +1552,58 @@ writes a report and a screenshot.
 
 ---
 
+### _WebView2_SetNewWindowPolicy
+
+Decides what happens when the page asks for a new window - `window.open()` or a link
+with `target="_blank"`.
+
+```autoit
+#include "Include\WebView2_Native.au3"
+
+$aWebView = _WebView2_Create($hGUI, 0, 0, 1000, 700)
+_WebView2_SetNewWindowPolicy($aWebView)                         ; block every new window
+_WebView2_Navigate($aWebView, "https://example.com/order")
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $vWebView2 | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
+| $vPolicy | String | Optional. `"deny"` (default) blocks the window, `"allow"` lets the runtime decide, `"browser"` opens a web address in the system browser, a function name decides per request (see below) |
+
+**Return Value:**
+- Success: `True`
+- Failure: `False` with @error:
+  - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 not one of the three texts and not a defined function)
+  - 2 = The event could not be registered (@extended: 1)
+
+**Notes:**
+- The default blocks: no window is created, `window.open()` returns `null` to the page.
+- The `browser` policy opens only http and https addresses, and only when the address carries no quotes, whitespace or control characters - a page controls this text, and the browser would follow it anywhere. Any other address is just blocked.
+- A function name is called as `YourFunc($sUri, $bUserInitiated)`. `$bUserInitiated` is True when a user click asked for the window, not a script timer. Return `True` to let the window open, `False` (or anything else) to block it.
+- The callback runs while the page waits: it must not call a WebView2 function.
+- Unlike the dialog policy this works on a document that is already loaded: the runtime asks for every new window.
+- A second call changes the policy only; the event stays registered once and the callback does not fire twice.
+- One policy per process; each instance keeps its own event, the last policy set wins.
+- Deliberately not provided: put_NewWindow (hosting the window yourself) and a deferral (deciding later than this call) - a callback that needs those has no place in this synchronous API.
+
+**Example:**
+```autoit
+Func _OnNewWindow($sUri, $bUserInitiated)
+    If $sUri = "https://example.com/signup" Then Return True
+    Return False
+EndFunc
+
+_WebView2_SetNewWindowPolicy($aWebView, "_OnNewWindow")
+```
+
+A runnable demo with the policies is
+[Examples/Example_NewWindow.au3](../../Examples/Example_NewWindow.au3); `/proof`
+writes a report and a screenshot.
+
+---
+
 ## Error Codes Summary
 
 | Code | Description |

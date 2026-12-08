@@ -78,6 +78,21 @@ All notable changes to the WebView2 UDF are documented here.
 - `Examples/Example_ScriptDialogs.au3`: runnable demo with the three policies on one
   page. `/proof` writes a PASS/FAIL report and `scriptdialogs.png` (51 checks live,
   x64 and x86).
+- `_WebView2_SetNewWindowPolicy($vWebView2 [, $vPolicy = "deny"])`: decides what a page's
+  request for a new window does - `window.open()` or a link with `target="_blank"`.
+  `"deny"` (default) blocks the window, as Playwright and Puppeteer do; `"allow"` lets the
+  runtime decide; `"browser"` sends a web address (http or https, no quotes, whitespace or
+  control characters) to the system browser instead; a function name decides per request
+  with the address and whether a user click asked for it. The event is registered once,
+  on a document that is already loaded too. No window is created before the event is
+  answered, so nothing opens outside the GUI.
+- `Include/WebView2_NewWindow.au3`: new module holding the new window API (included by
+  `WebView2_Native.au3`).
+- `Examples/Example_NewWindow.au3`: runnable demo with the policies on one page.
+  `/proof` writes a PASS/FAIL report and `newwindow.png` (28 checks live, plus two for
+  the capture, x64 and x86).
+- `tests/au3/NewWindowSelfTest.au3`: self-test of the policy texts, the decision of
+  every policy, the callback arguments and the refused inputs, without a browser.
 - `tests/au3/DialogSelfTest.au3`: self-test of the decision rules, the argument
   pass-through and the refused inputs, without a browser.
 - `docs/assets/scriptdialogs-proof.png`: rendered proof of the three policies.
