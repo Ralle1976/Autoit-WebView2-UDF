@@ -133,3 +133,10 @@ as SQL literals by `SQLiteManager`'s import/dump code.
   every dialog keeps a page that asks `beforeunload` from navigating. Choose a callback
   when the page matters. A document that already exists keeps the dialogs it was created
   with; the function must run before the first navigation.
+* `_WebView2_SetNavigationPolicy()` sees only the top-level document. A frame inside the
+  page (`<iframe>`) navigates its own rectangle and never reaches the policy
+  (`FrameNavigationStarting` is deliberately not handled), so the policy is no sandbox:
+  untrusted content that must not navigate at all belongs in its own process or must not
+  be loaded. A page-driven `data:` navigation never raises `NavigationStarting` - the
+  browser refuses it itself, measured on Runtime 158.0.4370.61 - so a `data:` rule in an
+  allow-list only affects addresses the host offers with `_WebView2_NavigateToString()`.

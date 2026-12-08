@@ -1,33 +1,31 @@
-# Release Checklist (for Tango)
+# Release Checklist
 
-Compact go/no-go list for the next release. Verified on branch
-`fleet/job-mxejpc3u-62c0de` (2026-12-08). It stands on `fleet/job-mxdz1x7t-4e0474`,
-which stands on `fleet/job-mxdq855e-bb7271` (`151c7dc`, based on `main @ ce92398`):
-that chain carries the page interaction, the script dialogs and the two-instance
-example, a creation that answers instead of hanging, the x64 path without
-`WebView2Helper.dll`, and ten self-tests. This wave adds the new window policy and an
-eleventh self-test. No automated deploy exists for this repository — publishing happens
-only after Tango's explicit go.
+Compact go/no-go list for the next release (2026-12-08). Built on `main @ 3b606b7`, the chain that
+carries page interaction, script dialogs, the two-instance example, creation failure
+diagnostics, the x64 path without `WebView2Helper.dll`, the new-window policy and ten
+self-tests before this wave. This update adds the navigation policy, a twelfth self-test,
+and the `SECURITY.md` note that the policy covers only the top-level document. Publishing
+is manual and requires explicit maintainer sign-off.
 
 ## Automated gates (all green, verified locally)
 
 | Gate | Command | Result |
 |------|---------|--------|
-| Hygiene (secrets/paths/AI artifacts) | `python scripts/run_checks.py` | PASSED — 0 findings across 221 files |
-| Protocol check vs WebView2 SDK 1.0.3650.58 | `python scripts/check_protocol.py` | PASSED — 47 UDF vtable accesses, 4 helper vtable accesses, 5 message ids, 10 DllCall signatures, 3 helper DLLs |
+| Hygiene (secrets/paths/AI artifacts) | `python scripts/run_checks.py` | PASSED — 0 findings across 228 files |
+| Protocol check vs WebView2 SDK 1.0.3650.58 | `python scripts/check_protocol.py` | PASSED — 52 UDF vtable accesses, 4 helper vtable accesses, 5 message ids, 10 DllCall signatures, 3 helper DLLs |
 | JS syntax | `node --check` (via run_checks.py) | PASSED — 74 files |
-| AutoIt syntax (Au3Check 3.3.16.1) | via run_checks.py | PASSED — 68 files |
-| AutoIt self-tests | `python scripts/run_checks.py --au3check <Au3Check.exe> --autoit3 <AutoIt3.exe>` | PASSED — 11 files, 618 checks, on the x86 and again on the x64 interpreter |
-| Public safety scan | `node tests/run-tests.js` | PASSED — 223 files, 0 problems |
-| AutoIt static analysis | via run-tests.js | PASSED — 68 files, 0 errors, 0 warnings |
+| AutoIt syntax (Au3Check 3.3.18.0) | via run_checks.py | PASSED — 73 files |
+| AutoIt self-tests | `python scripts/run_checks.py --au3check <Au3Check.exe> --autoit3 <AutoIt3.exe>` | PASSED — 12 files, 689 checks, on the x86 and again on the x64 interpreter |
+| Public safety scan | `node tests/run-tests.js` | PASSED — 230 files, 0 problems |
+| AutoIt static analysis | via run-tests.js | PASSED — 73 files, 0 errors, 0 warnings |
 | JS bridge tests | via run-tests.js | 13 passed, 0 failed |
 | Script injection tests | via run-tests.js | 11 passed, 0 failed |
 | Page interaction tests | via run-tests.js | 17 + 6 + 9 passed, 0 failed |
 | Extension CSP tests | via run-tests.js | 3 passed, 0 failed |
-| Docs/UDF surface alignment | via run-tests.js | 16 UDF files, 49 functions ↔ 53 README rows ↔ 49 wiki sections |
+| Docs/UDF surface alignment | via run-tests.js | 17 UDF files, 50 functions ↔ 54 README rows ↔ 50 wiki sections |
 
 `run_checks.py` runs the self-tests with the interpreter it is given. To cover both
-architectures, call it a second time with `AutoIt3_x64.exe`. The eleven self-tests:
+architectures, call it a second time with `AutoIt3_x64.exe`. The twelve self-tests:
 
 | Self-test | Checks | What it executes |
 |-----------|--------|------------------|
@@ -41,6 +39,7 @@ architectures, call it a second time with `AutoIt3_x64.exe`. The eleven self-tes
 | `JsonSelfTest.au3` | 93 | the JSON quoting |
 | `MessageQueueSelfTest.au3` | 11 | the message queue of each instance |
 | `NewWindowSelfTest.au3` | 57 | the policy texts, the decision of every policy, the callback arguments, refused inputs |
+| `NavigationSelfTest.au3` | 71 | the navigation policy texts, the decision of every policy, the origin and scheme rules, the callback arguments, refused inputs |
 | `RegistrySelfTest.au3` | 29 | the event table |
 
 Three fixes of a creation are guarded by a check that was run against a broken copy:
@@ -62,6 +61,7 @@ interpreter.
 | Page interaction | `Example_PageInteraction.au3 /proof <dir>` | 121 PASS, exit 0 (x64, x86) |
 | Script dialogs | `Example_ScriptDialogs.au3 /proof <dir>` | 51 PASS, exit 0 (x64, x86) |
 | New windows | `Example_NewWindow.au3 /proof <dir>` | 30 PASS, exit 0 (x64, x86) |
+| Navigation policy | `Example_NavigationPolicy.au3 /proof <dir>` | 48 PASS, exit 0 (x64, x86) |
 | Two instances | `Example_TwoInstances.au3 /proof <dir>` | 82 PASS, exit 0 (x64, x86); `/nohelper` 83 PASS (x64, x86) |
 | Web message bridge | `Example_WebMessage.au3 /proof` | callback=116, poll=115 (x64, x86) |
 | Script injection | `Example_ScriptInjection.au3 /proof` | 102 messages from a page that never calls `postMessage` (x64, x86) |
@@ -72,11 +72,11 @@ file answers at once with error 7, a creation the runtime refuses answers in 213
 with error 4 and the HRESULT of the runtime (`0x80070578` for a parent window that is no
 window) in `@extended`. Before this wave the same case ended as a timeout.
 
-The five rendered proofs were looked at after the last run (`docs/assets/`):
-`livesmoke-proof.png`, `newwindow-proof.png`, `scriptdialogs-proof.png`,
-`twoinstances-proof.png` and `scriptinjection-proof.png`. Each shows the page the
-runtime rendered, the proof pictures name the number of checks that passed before the
-capture, and no picture shows a failure or an empty band.
+The six rendered proofs were looked at after the last run (`docs/assets/`):
+`livesmoke-proof.png`, `newwindow-proof.png`, `navigationproof.png`,
+`scriptdialogs-proof.png`, `twoinstances-proof.png` and `scriptinjection-proof.png`. Each
+shows the page the runtime rendered, the proof pictures name the number of checks that
+passed before the capture, and no picture shows a failure or an empty band.
 
 ## What this wave changed for a user
 
@@ -99,6 +99,10 @@ capture, and no picture shows a failure or an empty band.
   every request of the instance: `_WebView2_SetNewWindowPolicy()` blocks the window
   (default), lets the runtime decide, sends a web address to the system browser, or lets
   a callback decide per request.
+- A page could navigate the top-level document wherever it wanted - a link, a form, a
+  script that sets `location.href`. One call decides for every navigation of the
+  instance: `_WebView2_SetNavigationPolicy()` blocks it (default), lets the runtime
+  decide, keeps an allow-list of origins, or lets a callback decide per navigation.
 
 ## Known limitations (documented, non-blocking)
 
@@ -125,12 +129,11 @@ capture, and no picture shows a failure or an empty band.
 - Diff of the branch scanned: no credentials, no absolute local paths, no private
   IPs/hostnames, no AI artifacts. Console output of a live run names local install
   paths; no such path is written into a tracked file.
-- The hygiene gate (above) additionally scanned all 221 files of the working tree.
+- The hygiene gate (above) additionally scanned all 228 files of the working tree.
 
 ## Before publishing (manual steps)
 
-1. Merge `fleet/job-mxejpc3u-62c0de` into `main` (manual merge — this repo is public;
-   never auto-push main).
+1. Verify all CI checks pass on `main`.
 2. Spot-check the GitHub rendering of README.md and the wiki pages.
 3. Tag the release (recommended: v2.1.0) and update this file's "Verified" line.
 

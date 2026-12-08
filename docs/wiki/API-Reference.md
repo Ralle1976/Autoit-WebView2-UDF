@@ -1604,6 +1604,59 @@ writes a report and a screenshot.
 
 ---
 
+### _WebView2_SetNavigationPolicy
+
+Decides whether the top-level document may navigate: a link, a form, a script that
+sets `location.href`.
+
+```autoit
+#include "Include\WebView2_Native.au3"
+
+$aWebView = _WebView2_Create($hGUI, 0, 0, 1000, 700)
+_WebView2_SetNavigationPolicy($aWebView)                        ; block every navigation
+_WebView2_Navigate($aWebView, "https://example.com/order")
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $vWebView2 | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
+| $vPolicy | String/Array | Optional. `"deny"` (default) cancels every navigation of the top-level document, `"allow"` lets the runtime decide, an array of origins keeps an allow-list, a function name decides per navigation (see below) |
+
+**Return Value:**
+- Success: `True`
+- Failure: `False` with @error:
+  - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 not a policy - not one of the two texts, not an array of origins and not a defined function)
+  - 2 = The event could not be registered (@extended: 1)
+
+**Notes:**
+- The default blocks: the page stays where it is, and `_WebView2_WaitForNavigation()` answers `@error = 4` for a navigation the policy canceled (the navigation still completes, with a failed result).
+- A list entry is an origin: `"https://example.org"`, `"https://example.org:8443"`. Scheme and host compare without their case and the default port (80, 443) is left out of both sides; a path is not part of an origin and is ignored. An entry without `//` is a scheme rule: `"data"` lets every data: address through - that is what `_WebView2_NavigateToString()` travels as, so a list that should keep its own `NavigateToString` page working holds `"data"`. Addresses without an origin (`about:`, `data:`, `file:`) never match an origin and is ignored; only a scheme rule matches them, and a callback sees their full address and decides.
+- A function name is called as `YourFunc($sUri, $bUserInitiated, $bIsRedirected)`. Return `True` to let the navigation happen, `False` (or anything else) to cancel it. `$bUserInitiated` is True when a click asked for the navigation, not a script timer; `$bIsRedirected` is True when it was redirected from one the policy already answered.
+- The callback runs while the page waits: it must not call a WebView2 function.
+- Like the new window policy this works on a document that is already loaded: the runtime asks for every navigation of the top-level document.
+- Only the top-level document: a frame inside the page navigates its own rectangle and the policy never sees it (see SECURITY.md).
+- A page cannot navigate to a data: address on its own: the browser never raises `NavigationStarting` for a page-driven data: navigation - the page cannot even ask for the address (measured on Runtime 158.0.4370.61). The host offers such a page itself with `_WebView2_NavigateToString()`.
+- A second call changes the policy only; the event stays registered once and the callback does not fire twice.
+- One policy per process; each instance keeps its own event, the last policy set wins.
+- Deliberately not provided: FrameNavigationStarting (a frame navigates its own rectangle, see SECURITY.md) and GetDeferral (deciding later than this call) - a callback that needs those has no place in this synchronous API.
+
+**Example:**
+```autoit
+Func _OnNavigation($sUri, $bUserInitiated, $bIsRedirected)
+    Return StringLeft($sUri, 5) = "data:"   ; the host's own pages travel as data:
+EndFunc
+
+_WebView2_SetNavigationPolicy($aWebView, "_OnNavigation")
+```
+
+A runnable demo with the policies is
+[Examples/Example_NavigationPolicy.au3](../../Examples/Example_NavigationPolicy.au3); `/proof`
+writes a report and a screenshot.
+
+---
+
 ## Error Codes Summary
 
 | Code | Description |

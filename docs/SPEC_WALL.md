@@ -254,3 +254,82 @@ Die Messwerte des Laufs (PASS-Zahl, Dauer, Architekturen) stehen im Handover
 Die Prüfungen stehen in Abschnitt E von `ACCEPTANCE_TESTS.md`. Sie messen den Vertrag
 aus Abschnitt 9 an der echten Runtime (x64 und x86), ohne die Seite zu blockieren.
 
+## 11. Wave 6: NavigationStarting
+
+### 11.1 Nutzerwert
+
+Eine Seite kann das oberste Dokument woandershin bewegen: ein Link, ein abgeschicktes
+Formular, ein Script, das `location.href` setzt. Eine Automatisierung, die auf Elemente
+der alten Seite wartet, läuft dann in ihr Zeitlimit, weil die Seite unter ihr weg
+navigiert ist. Die Richtlinie gibt AutoIt das Sagen: Vorgabe ist, dass keine Navigation
+stattfindet; eine Zulassungsliste lässt eigene Adressen zu, und ein Rückruf entscheidet
+je Navigation.
+
+### 11.2 API-Vertrag (`Include/WebView2_Navigation.au3`)
+
+| Kennung | Funktion | Rückgabe bei Erfolg |
+|---|---|---|
+| S-NAV-1 | `_WebView2_SetNavigationPolicy($vWebView2 [, $vPolicy = "deny"])` | `True` |
+
+`$vPolicy` bestimmt, was mit jeder Navigation des obersten Dokuments geschieht:
+
+| Wert | Verhalten |
+|---|---|
+| `"deny"` (Vorgabe) | Jede Navigation wird abgebrochen: Die Seite bleibt, wo sie ist |
+| `"allow"` | Die Runtime entscheidet |
+| Feld von Origins | Zulassungsliste: Eine Adresse mit passendem Ursprung oder passender Schema-Regel wird durchgelassen, jede andere abgebrochen (S-NAV-6) |
+| Name einer AutoIt-Funktion | Die Funktion entscheidet je Navigation (S-NAV-7) |
+
+### 11.3 Verhalten
+
+| Kennung | Anforderung |
+|---|---|
+| S-NAV-2 | Bis die Funktion aufgerufen wird, ändert sich nichts: Es wird kein Ereignis registriert, Navigationen laufen, wie die Runtime sie entscheidet. |
+| S-NAV-3 | Der Aufruf registriert den Empfänger für `NavigationStarting` einmal je Instanz und wirkt auch auf einem bereits geladenen Dokument — anders als die Skript-Dialoge braucht die Richtlinie kein neues Dokument, denn sie hängt am Ereignis, nicht an einer Einstellung des Controllers. Ein zweiter Aufruf ändert nur die Richtlinie, es wird kein zweites Ereignis registriert (gemessen). |
+| S-NAV-4 | Die Vorgabe `"deny"` bricht jede Navigation des obersten Dokuments ab; die Seite bleibt, wo sie ist. |
+| S-NAV-5 | Nur das oberste Dokument: Ein Rahmen innerhalb der Seite navigiert sein eigenes Rechteck; die Richtlinie sieht ihn nicht (siehe `SECURITY.md`). |
+| S-NAV-6 | Ein Eintrag der Zulassungsliste ist ein Ursprung wie `"https://example.org"` oder `"https://example.org:8443"`: Schema und Host zählen ohne Groß-/Kleinschreibung, der Vorgabe-Port (80, 443) zählt auf beiden Seiten nicht, ein Pfad ist kein Teil des Ursprungs und wird ignoriert. Ein Eintrag ohne `//` ist eine Schema-Regel wie `"data"`; Adressen ohne Ursprung (`about:`, `data:`, `file:`) treffen nur auf sie, und der Rückruf sieht ihre volle Adresse. |
+| S-NAV-7 | Eine Funktion als `$vPolicy` wird mit drei Argumenten aufgerufen: die Adresse, ob ein Klick die Navigation anfragte (`$bUserInitiated`), und ob sie aus einer Navigation umgeleitet wurde, die die Richtlinie bereits beantwortet hat (`$bIsRedirected`). Rückgabe `True` lässt sie zu, `False` oder jede andere Rückgabe bricht sie ab. |
+| S-NAV-8 | Die Funktion läuft auf dem UI-Thread, während die Seite wartet. Sie darf keine WebView2-Funktion aufrufen (kein verschachteltes Script) und soll nur entscheiden. Steht in der Funktions-Doku. |
+| S-NAV-9 | `_WebView2_WaitForNavigation()` meldet `@error = 4` und `False` für eine Navigation, die die Richtlinie abgebrochen hat: Sie endet mit einem fehlgeschlagenen Ergebnis. |
+| S-NAV-10 | Eine Seite kann eine `data:`-Navigation selbst nicht einmal anfragen: Der Browser feuert `NavigationStarting` dafür nie (gemessen, drei Läufe). Solche Seiten bietet der Host selbst an, mit `_WebView2_NavigateToString()`; sie reist als `data:`-Adresse und braucht in einer Zulassungsliste die Schema-Regel `"data"`. |
+| S-NAV-11 | Eine Richtlinie gilt je Prozess; je Instanz wird ein Ereignis registriert. Zwei Instanzen mit verschiedenen Richtlinien teilen sich die zuletzt gesetzte (dokumentiert, wie die übrigen gemeinsamen Empfänger). |
+
+### 11.4 Fehlertabelle
+
+| `@error` | `@extended` | Bedeutung |
+|---|---|---|
+| 1 | 1 | Kein gültiger WebView2-Zeiger: kein Zeiger, oder ein Feld mit weniger als drei Elementen oder mit mehreren Dimensionen |
+| 1 | 2 | `$vPolicy` ist weder `"deny"` noch `"allow"` noch ein Feld von Origins noch der Name einer definierten Funktion |
+| 2 | 1 | Das Ereignis ließ sich nicht registrieren (`add_NavigationStarting`) |
+
+Bei einem Fehler ist der Rückgabewert `False`. Wird ein Fehler mit 1/2 gemeldet, hat der
+Aufruf die Instanz nicht verändert.
+
+### 11.5 Sicherheit
+
+| Kennung | Invariante |
+|---|---|
+| S-NAV-SEC-1 | Die Richtlinie sieht nur das oberste Dokument. Ein Rahmen innerhalb der Seite navigiert sein eigenes Rechteck, ohne dass die Richtlinie ihn sieht; die UDF verspricht keine Sandbox. |
+| S-NAV-SEC-2 | `"deny"` bricht jede Navigation ab, die das Ereignis erreicht. Seiten-getriebene `data:`-Navigationen erreichen es nie — sie finden aber auch nicht statt, weil der Browser sie selbst blockiert (gemessen). |
+| S-NAV-SEC-3 | Die Adresse im Rückruf ist Seiteninhalt und gilt als unvertraut; die UDF schreibt sie nicht auf die Console und gibt sie nur an den vom Aufrufer registrierten Rückruf. Nur ein nicht aufrufbarer Rückruf erzeugt eine Zeile ohne Inhalt. |
+
+### 11.6 Nachweis, Hilfe
+
+| Kennung | Anforderung |
+|---|---|
+| S-NAV-D-1 | `Examples/Example_NavigationPolicy.au3` zeigt die Richtlinien an einer Seite: eigener Rückruf, der die erzeugte `data:`-Seite durchlässt und alles andere abbricht. `/proof <Verzeichnis>` läuft ohne Interaktion, schreibt `report.txt` und `navigation.png` und endet mit `RESULT: ALL CHECKS PASSED`: 46 Prüfungen live, dazu zwei für den Screenshot; der Exit-Code ist die Zahl der fehlgeschlagenen Prüfungen. |
+| S-NAV-D-2 | README: Feature-Zeile, Dateistruktur, API-Tabelle, Rezept-Abschnitt, Verify-Absatz mit dem Bild der Status-Leiste, Troubleshooting-Zeile zur `data:`-Adresse. Wiki: API-Referenz. |
+| S-NAV-D-3 | `tests/au3/NavigationSelfTest.au3` prüft die Richtlinien-Texte, die Entscheidung jeder Richtlinie, die Ursprungs- und Schema-Regeln, die Rückruf-Argumente und die Fehleingänge ohne Browser; `run_checks.py` findet die Datei über `*SelfTest.au3`. |
+
+### 11.7 Gemessene Grundlagen (Live-Nachweis 2026-12-08)
+
+| Messung | Ergebnis |
+|---|---|
+| Seite fragt selbst eine `data:`-Adresse an (Button, `location.href`) | `NavigationStarting` feuert nie; die Zählung bleibt bei 0, dreimal gemessen auf Runtime 158.0.4370.61 |
+| Host bietet dieselbe `data:`-Seite an (`_WebView2_NavigateToString`) | Das Ereignis feuert einmal; die Adresse im Rückruf ist die `data:`-URL, `_WebView2_GetSource` meldet für dasselbe Dokument `about:blank` |
+| Navigation abgebrochen, `_WebView2_WaitForNavigation` wartet | `@error = 4`, Rückgabe `False`; die Navigation endet mit fehlgeschlagenem Ergebnis |
+| Zulassungsliste ohne die Schema-Regel `"data"` | Die eigene `NavigateToString`-Seite wird abgebrochen; mit `"data"` läuft sie |
+
+Die Messwerte des Laufs (PASS-Zahl, Dauer, Architekturen) stehen im Handover
+`docs/wave-6-Autoit-WebView2-UDF.md` und in Abschnitt H von `ACCEPTANCE_TESTS.md`.

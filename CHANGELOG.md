@@ -130,6 +130,24 @@ All notable changes to the WebView2 UDF are documented here.
   `CreationSelfTest.au3` (the helper protocol and the guards of a creation),
   `InstanceSelfTest.au3` and `MessageQueueSelfTest.au3` (what belongs to one
   instance). Ten self-tests in all; `scripts/run_checks.py` finds each of them.
+- `_WebView2_SetNavigationPolicy($vWebView2 [, $vPolicy = "deny"])`: decides whether the
+  top-level document may navigate - a link, a form, a script that sets `location.href`.
+  `"deny"` (default) cancels every navigation, `"allow"` lets the runtime decide, an
+  array of origins keeps an allow-list (scheme and host without case, default port
+  ignored; a path is not part of an origin; an entry without `//` is a scheme rule such
+  as `"data"` for the addresses `NavigateToString` travels as), a function name decides
+  per navigation with the address, whether a click asked for it and whether it is a
+  redirect. The event is registered once, on a document that is already loaded too.
+- `Include/WebView2_Navigation.au3`: new module holding the navigation API (included by
+  `WebView2_Native.au3`).
+- `Examples/Example_NavigationPolicy.au3`: runnable demo with the policies on one page.
+  `/proof` writes a PASS/FAIL report and `navigation.png` (46 checks live, plus two for
+  the capture, x64 and x86).
+- `tests/au3/NavigationSelfTest.au3`: self-test of the policy texts, the decision of
+  every policy, the origin and scheme rules, the callback arguments and the refused
+  inputs, without a browser.
+- `docs/assets/navigationproof.png`: rendered proof of the allowed page and the eight
+  policy rows.
 
 ### Fixed
 

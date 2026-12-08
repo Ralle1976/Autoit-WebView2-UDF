@@ -94,10 +94,22 @@ die Demo-Seite ist `PageInteraction_Page.au3`.
 | AT-47 | Gates | `run_checks.py --au3check --autoit3` und `node tests/run-tests.js` grün; die Oberflächen-Prüfung zählt die neue Funktion: 16 UDF-Dateien, 49 Funktionen ↔ 53 README-Zeilen ↔ 49 Wiki-Abschnitte | — |
 | AT-48 | `newwindow-proof.png` | ein frischer, kontextloser Betrachter vergibt `PASS` gegen `DESIGN.md`, kein `REJECT: AI-SLOP` | — |
 
+## H — Wave 6: NavigationStarting
+
+| ID | Prüfung | Erwartet | Spez |
+|---|---|---|---|
+| AT-49 | `tests/au3/NavigationSelfTest.au3` (ohne Browser) | 71 `PASS`-Zeilen: `"deny"` und `"allow"` gelten, ein Feld von Origins und ein Funktionsname gelten; der Politik-Text wird kleingeschrieben gespeichert, ein Listeneintrag als sein Ursprung, eine Schema-Regel als ihr Wort; ein undefinierter Funktionsname, ein leerer Name, eine Zahl, `Null`, ein Name mit Klammern, Operator oder Zeilenumbruch, eine leere oder zweidimensionale Liste, ein leerer oder nicht adressartiger Listeneintrag werden abgelehnt (1/2); „deny" bricht ab, „allow" lässt die Runtime entscheiden, ein gelisteter Ursprung lässt seine Seiten durch — Schema und Host ohne Groß-/Kleinschreibung, der Vorgabe-Port 443 zählt auf beiden Seiten nicht —, derselbe Host auf einem anderen Port ist ein anderer Ursprung, `about:` ohne passende Schema-Regel wird abgebrochen, die Schema-Regel `"data"` lässt jede `data:`-Adresse durch | S-NAV-6, S-NAV-7, Fehlertabelle |
+| AT-50 | `AutoIt3_x64.exe Examples/Example_NavigationPolicy.au3 /proof <Verzeichnis>` | Exit-Code 0; 48 `PASS`-Zeilen, keine `FAIL`-Zeile; `report.txt` endet mit `RESULT: ALL CHECKS PASSED`; `navigation.png` beginnt mit `89504E47` | S-NAV-D-1 |
+| AT-51 | dasselbe mit `AutoIt3.exe` (x86) | Exit-Code 0 und dieselben 48 `PASS`-Zeilen | S-NAV-D-1 |
+| AT-52 | Berichtzeilen | abgelehnte Eingabe ohne Instanzberührung (1/1, 1/2); Rückruf: die `NavigateToString`-Seite reist als `data:`-Adresse, ein Klick auf den Link meldet die Adresse, nach der der Link fragt, die `.invalid`-Navigationen des Links, eines Scripts und des Hosts bleiben abgebrochen und die Marke der Seite bleibt, die erzeugte Seite wird durchgelassen und antwortet; eine abgebrochene Host-Navigation endet als Fehler, das Warten meldet `@error = 4`; Schema-Regel: der https:-Klick wird abgebrochen, die `data:`-Seite läuft ohne einen einzigen Rückruf; Ursprungsliste: die `data:`-Adresse ohne Ursprung wird abgebrochen (Ende-zu-Ende mit Fehler 4), ein Ursprung außerhalb der Liste bleibt abgebrochen, der Rückruf bleibt stumm | S-NAV-6 … S-NAV-10 |
+| AT-53 | Regression | `run_checks.py --autoit3` meldet zwölf Selbsttests, darunter Dialog und NewWindow unverändert; Stichprobe `Example_ScriptDialogs.au3 /proof` x64 bleibt bei 51 `PASS`-Zeilen, Exit-Code 0 | — |
+| AT-54 | Gates | `run_checks.py --au3check --autoit3` und `node tests/run-tests.js` grün; die Oberflächen-Prüfung zählt die neue Funktion: 17 UDF-Dateien, 50 Funktionen ↔ 54 README-Zeilen ↔ 50 Wiki-Abschnitte | — |
+| AT-55 | `navigationproof.png` | ein frischer, kontextloser Betrachter vergibt `PASS` gegen `DESIGN.md`, kein `REJECT: AI-SLOP` | — |
 
 ## Beleg
 
 Die Ergebnisse des Laufs stehen in `docs/RELEASE_CHECKLIST.md` und in
 `docs/wave-3-Autoit-WebView2-UDF.md`; die der zwei Instanzen, der Erzeugung und des
 Instanz-Arguments in `docs/wave-4-Autoit-WebView2-UDF.md`; die der neuen Fenster in
-`docs/wave-5-Autoit-WebView2-UDF.md`.
+`docs/wave-5-Autoit-WebView2-UDF.md`; die der
+NavigationStarting-Richtlinie in `docs/wave-6-Autoit-WebView2-UDF.md`.

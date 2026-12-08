@@ -1,6 +1,6 @@
 # Rahmenplan — Autoit-WebView2-UDF
 
-**Stand:** 2026-12-08 · **Meilensteine:** Seiten-Interaktion (Wave 3), Skript-Dialoge (Wave 4) · **Ziel-Branch:** `main`
+**Stand:** 2026-12-08 · **Meilensteine:** Seiten-Interaktion (Wave 3), Skript-Dialoge (Wave 4), Neue Fenster (Wave 5), NavigationStarting (Wave 6) · **Ziel-Branch:** `main`
 
 Der Rahmenplan ist der interne Plan des Projekts: wohin das Produkt soll, woran es
 gemessen wird, was es nicht sein soll und in welcher Reihenfolge fehlende Kernfunktionen
@@ -56,7 +56,8 @@ Gemessen wird an zwei realen Referenzprodukten:
 | P1 | Console-Rauschen: Trace-Zeilen je `_WebView2_ExecuteScript`-Aufruf | erledigt in Wave 3: gemeldet wird nur ein gescheitertes Script und ein verworfenes verspätetes Ergebnis |
 | P1 | Die AutoIt-Seite hat keine ausführbaren Tests, nur eine Syntaxprüfung | Grundstein in Wave 3; zehn Selbsttests mit 561 Prüfungen je Architektur in der Test-Welle (`tests/README.md`) |
 | P2 | Script-Dialoge (`alert` / `confirm` / `prompt` blockieren die Seite) | **Wave 4 — erste Funktion in diesem Branch** |
-| P2 | `NewWindowRequested` (`target="_blank"`) | **erledigt in dieser Welle**: `_WebView2_SetNewWindowPolicy` (blockieren / Runtime entscheiden lassen / Systembrowser / Rückruf je Anfrage); Abbruch in `NavigationStarting` bleibt offen |
+| P2 | `NewWindowRequested` (`target="_blank"`) | **erledigt in Wave 5**: `_WebView2_SetNewWindowPolicy` (blockieren / Runtime entscheiden lassen / Systembrowser / Rückruf je Anfrage) |
+| P2 | Abbruch in `NavigationStarting` (allow-list of origins) | **erledigt in Wave 6**: `_WebView2_SetNavigationPolicy` (blockieren / Runtime entscheiden lassen / Origin-Liste mit Schema-Regeln / Rückruf je Navigation) |
 | P2 | Globale Singletons: ein verspätetes Ergebnis nach einem Timeout kann beim rohen `_WebView2_ExecuteScript` als Ergebnis des nächsten Aufrufs zurückkommen (gemessen). Die Funktionen der Seiten-Interaktion sind durch die Nummer im Ergebnis geschützt. Fix-Skizze: vor jedem Start einmal Nachrichten pumpen und eine bereits fertige Antwort verwerfen; das schließt nur die Lage „Antwort liegt schon bereit". Ein Script, das noch läuft, ist ohne Kennzeichnung nicht von dem des eigenen Aufrufs zu unterscheiden | dokumentiert in Funktions-Doku und `SECURITY.md`; Fix offen |
 | P2 | `$fCallback` von `_WebView2_ExecuteScriptAsync` wird nie aufgerufen (dokumentiert, nicht behoben) | offen |
 | P2 | Ursprungs-Bindung: Eingaben nur an ein Dokument mit erwarteter Adresse (heute Rezept in der Doku) | offen |
@@ -116,7 +117,9 @@ mittlerweile auch — neuen Code nehmen sie nicht mehr auf, nur Umzüge heraus.
 |---|---|---|
 | Wave 2 | Script-Injection, Value-Poller | abgeschlossen |
 | Wave 3 | Seiten-Interaktion, JSON-Dekoder, Schicht für Script-Ausführung, Grundstein AutoIt-Selbsttests | abgeschlossen |
-| Wave 4 | Script-Dialoge, zwei Instanzen in einem Prozess, Erzeugung ohne Hängbleiben (Test-Welle: zehn Selbsttests, Live-Matrix x64 und x86), `NewWindowRequested`; `NavigationStarting` offen | teilweise |
+| Wave 4 | Script-Dialoge, zwei Instanzen in einem Prozess, Erzeugung ohne Hängbleiben (Test-Welle: zehn Selbsttests, Live-Matrix x64 und x86) | abgeschlossen |
+| Wave 5 | `NewWindowRequested`: `_WebView2_SetNewWindowPolicy` | abgeschlossen |
+| Wave 6 | `NavigationStarting`: `_WebView2_SetNavigationPolicy` | abgeschlossen |
 | Release | Tag v2.1.0 | Entscheidung des Maintainers; kein automatisches Publish |
 
 ## 7. Kritik und Entscheidungen
@@ -189,3 +192,23 @@ stehen in Abschnitt 8 der `SPEC_WALL.md`.
 | UX und Handling | Drei Richtlinien genügen; die Vorgabe muss dem Benchmark entsprechen (verwerfen) | `False` als Vorgabe, `True`, Funktionsname |
 | Security | Dialogtexte sind Seiteninhalt; Annehmen von `beforeunload` ist eine Entscheidung des Aufrufers | Keine Console-Ausgabe, `SECURITY.md`-Abschnitt |
 | QA | Der Vertrag ist ohne Browser prüfbar (Entscheidungsregeln); die Verdrahtung braucht die echte Runtime | `DialogSelfTest.au3` plus Live-Nachweis mit Screenshot |
+
+### Wave 6: Entscheidungen zur NavigationStarting-Richtlinie
+
+| Nr | Entscheidung | Anlass | Verworfener Weg |
+|---|---|---|---|
+| 31 | Nur eine Funktion, `_WebView2_SetNavigationPolicy`, mit vier Richtlinien: `"deny"` (Vorgabe, jede Navigation des obersten Dokuments abbrechen), `"allow"` (die Runtime entscheidet), ein Feld von Origins (Zulassungsliste), ein Funktionsname (je Navigation entscheiden) | Wie Entscheidung 27: ein Entschluss, eine Funktion; Playwright fängt Navigationen im Handler, `IE.au3` kannte den Abbruch nicht | Zwei Funktionen (`SetMode` plus `SetHandler`), numerische Modi |
+| 32 | Ein Eintrag der Liste ist ein Ursprung: Schema und Host ohne Groß-/Kleinschreibung, der Vorgabe-Port (80, 443) zählt auf beiden Seiten nicht, ein Pfad ist kein Teil des Ursprungs. Ein Eintrag ohne `//` ist eine Schema-Regel (`"data"`); Adressen ohne Ursprung erreichen nur sie, und der Rückruf sieht ihre volle Adresse | `NavigateToString` reist als `data:`-Adresse ohne Ursprung: ohne Schema-Regel hält die Liste nicht einmal die eigene Seite | Einzelne Adressen samt Pfad vergleichen |
+| 33 | Der durchgelassene Fall des Beispiels ist host-getrieben: Eine Seite kann eine `data:`-Navigation selbst nicht einmal anfragen — der Browser feuert `NavigationStarting` dafür nie | Messung auf der echten Runtime 158.0.4370.61, drei Läufe: kein Ereignis für die seiten-getriebene Navigation; der host-getriebene Weg feuert normal (`SPEC_WALL.md` 11.7) | Seiten-getriebene `data:`-Navigation als durchgelassenen Fall zeigen |
+| 34 | Der Rückruf entscheidet synchron mit drei Argumenten (`$sUri`, `$bUserInitiated`, `$bIsRedirected`) und darf keine WebView2-Funktion aufrufen | Wie Entscheidung 29: der Empfänger läuft im Fenster-Nachrichtenkreis, während die Seite auf die Antwort wartet; ein verschachtelter Aufruf würde den gemeinsamen Antwort-Empfänger benutzen | Deferral und asynchrone Entscheidung |
+
+### Design & Architecture Summary (v2.1.0 Navigation Policy)
+
+| Area | Finding | Implementation |
+|---|---|---|
+| Product | Blocking `NavigationStarting` closes the remaining P2 gap: nothing stopped a loaded page from leaving the document | Single policy call sets the rule, optional callback decides per navigation |
+| Specification | Allow-list entries are origins (no paths); originless URIs use scheme rules | Origin list with scheme rules; callback receives full URI |
+| Architecture | Matches the new-window policy pattern: one public function, one instance event, one process policy | Dedicated `WebView2_Navigation.au3` module included by `WebView2_Native.au3` |
+| UX & Handling | Default must fail closed: no unintended navigation unless explicitly permitted | `"deny"` default; example status bar shows each policy decision |
+| Security | Applies only to the top-level document: inner frames navigate independently; page-initiated `data:` does not fire `NavigationStarting` | Explicit boundary documented in `SECURITY.md`; not a sandbox |
+| QA | Chromium event behavior measured rather than assumed; contract testable offline and live | Measurement log in `SPEC_WALL.md` 11.7; `NavigationSelfTest.au3` + live `/proof` capture |

@@ -20,7 +20,9 @@
 ; names of its navigation and its message callback, the state of its last
 ; navigation and the messages that were not polled yet. _WebView2_Close forgets
 ; the closed instance, so a pointer the runtime hands out again starts clean.
-; WebView2_Dialog.au3 keeps its ScriptDialogOpening event in the same table.
+; WebView2_Dialog.au3 keeps its ScriptDialogOpening event in the same table,
+; WebView2_NewWindow.au3 its NewWindowRequested and WebView2_Navigation.au3 its
+; NavigationStarting.
 ;
 ; Still one per process: the dialog policy of WebView2_Dialog.au3, the script
 ; and the capture handler. The state of a creation that is in progress is one
@@ -33,6 +35,7 @@ Global Const $WV2_EVENT_NAVIGATION = 1   ; NavigationCompleted
 Global Const $WV2_EVENT_MESSAGE = 2      ; WebMessageReceived
 Global Const $WV2_EVENT_DIALOG = 4       ; ScriptDialogOpening
 Global Const $WV2_EVENT_NEWWINDOW = 8    ; NewWindowRequested
+Global Const $WV2_EVENT_NAVSTART = 16    ; NavigationStarting
 
 ; One row per instance, its ICoreWebView2 pointer in column 0
 Global Const $WV2EV_COL_EVENTS = 1            ; the events registered on the instance, one bit each
