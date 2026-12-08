@@ -6,6 +6,27 @@ All notable changes to the WebView2 UDF are documented here.
 
 ### Added
 
+- Page interaction (`Include/WebView2_Dom.au3`, its script templates in
+  `WebView2_DomScripts.au3`): wait for an element, read it, fill it in and click it
+  without writing a script for the page — `_WebView2_WaitForElement`,
+  `_WebView2_ElementExists`, `_WebView2_GetElementText`, `_WebView2_GetElementValue`,
+  `_WebView2_GetElementAttribute`, `_WebView2_GetElementProperty`,
+  `_WebView2_SetElementValue`, `_WebView2_ClickElement`. Every function takes the array
+  from `_WebView2_Create` or a raw `ICoreWebView2` pointer and a CSS selector, and
+  reports a failure through `@error`/`@extended`.
+- `_WebView2_SetElementValue` sets the value through the element's own setter and fires
+  `input` and `change`, the way typing does. It refuses a disabled element, a file input
+  and a value the browser did not take as given. The value travels as a JSON string
+  literal, so it needs no escaping.
+- `Examples/Example_PageInteraction.au3`: runnable demo that fills a registration form
+  and reads it back. Run it with `/proof` for a self-verifying run (119 checks on one
+  page; exit code 0 only when every check passed).
+- `tests/lib/page-interaction-tests.js`, `page-rules-tests.js`, `page-text-tests.js`:
+  offline tests that run the page scripts of `WebView2_Dom.au3` against a fake document.
+- `tests/au3/*SelfTest.au3` and the `--autoit3` option of `scripts/run_checks.py`:
+  self-tests of the UDF internals that need `AutoIt3.exe` but no browser.
+- `_WebView2_JsonUnquote($sJson)`: decodes a JSON string literal such as the text result
+  of `_WebView2_ExecuteScript()`.
 - `_WebView2_AddScriptToExecuteOnDocumentCreated($vWebView2, $sJavaScript [, $iTimeout])`:
   injects JavaScript that runs in **every** document the WebView2 loads, before the
   page's own scripts (`ICoreWebView2::AddScriptToExecuteOnDocumentCreated`). Returns
@@ -44,9 +65,32 @@ All notable changes to the WebView2 UDF are documented here.
   `_WebView2_SetFocus` (via `document.hasFocus()`), `_WebView2_GetVersion`,
   captures PNG and JPEG and writes a PASS/FAIL report plus screenshots into an
   output directory (`Exit 0` only when every check passed).
+- `_WebView2_SetScriptDialogCallback($vWebView2 [, $vCallback = False])`: answers the
+  JavaScript dialogs of the instance — `alert`, `confirm`, `prompt` and `beforeunload`.
+  `False` (default) dismisses every dialog, as Playwright and Puppeteer do without a
+  handler; `True` accepts every dialog; a function name decides per dialog with kind,
+  message, address and default text. The first call disables the runtime's own dialogs
+  and registers the event once. It must run after `_WebView2_Create` and before the first
+  navigation: the runtime reads the setting when it creates a document (measured). A
+  dialog is answered within the running call, so a click or a wait no longer hangs.
+- `Include/WebView2_Dialog.au3`: new module holding the dialog API (included by
+  `WebView2_Native.au3`).
+- `Examples/Example_ScriptDialogs.au3`: runnable demo with the three policies on one
+  page. `/proof` writes a PASS/FAIL report and `scriptdialogs.png` (51 checks live,
+  x64 and x86).
+- `tests/au3/DialogSelfTest.au3`: self-test of the decision rules, the argument
+  pass-through and the refused inputs, without a browser.
+- `docs/assets/scriptdialogs-proof.png`: rendered proof of the three policies.
 
 ### Fixed
 
+- `_WebView2_JsonEscape()` now escapes every control character U+0000 to U+001F. A NUL
+  was passed through and ended the script, because it travels as a wide string.
+- `_WV2COM_PtrToWStr()` cut every string at 65 536 characters, so a long page text or
+  script result arrived truncated. The limit is now 16 777 216 characters.
+- Wiki examples in `JavaScript-Communication.md` and `Examples.md` searched the raw
+  script result for a JSON fragment and could never match. They decode the result with
+  `_WebView2_JsonUnquote()` first.
 - README extension snippets: `_WV2React_CreateComponent` example used swapped
   arguments (id/type) and the `_WV2Anim_Animate` example passed a string
   instead of a properties array plus a non-existent easing constant — both
@@ -98,6 +142,12 @@ All notable changes to the WebView2 UDF are documented here.
 
 ### Changed
 
+- `_WebView2_ExecuteScript()` and `_WebView2_ExecuteScriptAsync()` moved to
+  `Include/WebView2_Execute.au3`; `_WebView2_JsonEscape()` and `_WebView2_JsonQuote()`
+  moved to `Include/WebView2_Json.au3`. `WebView2_Native.au3` includes both files, so
+  existing scripts are unaffected. `_WebView2_ExecuteScript()` accepts the array from
+  `_WebView2_Create` as well as a raw pointer, and the script path no longer prints
+  results and handler addresses to the console.
 - `Examples/Example_CapturePreview.au3` now waits for the demo page to finish
   loading before reporting "rendered", closing the race where a fast click on
   "Capture PNG" captured the previous/blank page.

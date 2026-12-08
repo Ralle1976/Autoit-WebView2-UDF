@@ -29,8 +29,10 @@ any public disclosure.
 | Data source | Trust level | Handling |
 |-------------|-------------|----------|
 | AutoIt code and constants shipped in this repository | trusted | may build scripts freely |
-| Values passed by the **application developer** into `_WebView2_*` / `WV2React_*` / extension functions | semi-trusted | must be escaped before they reach a script or JSON payload |
+| Values passed by the **application developer** into `_WebView2_*` / `WV2React_*` / extension functions | semi-trusted | must be escaped before they reach a script or JSON payload; the page interaction functions quote their selector, name and value themselves |
 | Content of a loaded web page (`window.chrome.webview.postMessage`) | **untrusted** | must be validated by the application |
+| Text that the page interaction functions read from an element (`_WebView2_GetElementText()`, `_WebView2_GetElementValue()`, ...) | **untrusted** | same as page content: validate it before use |
+| Message, address and default text of a script dialog, as passed to a `_WebView2_SetScriptDialogCallback()` callback | **untrusted** | the UDF never writes it to the console; validate it in the callback before use |
 | Database metadata and rows (SQLiteManager) | **untrusted** | must be escaped before it reaches HTML/JS |
 | Remote HTTP responses used by examples (Nominatim/Photon) | **untrusted** | must be HTML-escaped before rendering |
 
@@ -59,10 +61,32 @@ Local $sScript = "showMessage(" & _WebView2_JsonQuote($sValue) & ")"
 * `_WebView2_JsonQuote($s)` returns a complete double-quoted JS/JSON string literal.
 * `_WebView2_JsonEscape($s)` returns the escaped content without quotes, for use inside
   an existing literal or a JSON object.
-* The helpers escape `\`, `"`, `\b`, `\t`, `\n`, `\f`, `\r`, all remaining control
-  characters and the JavaScript line separators U+2028/U+2029.
+* The helpers escape `\`, `"`, `\b`, `\t`, `\n`, `\f`, `\r`, every remaining control
+  character U+0000 to U+001F (NUL as `\u0000`) and the JavaScript line separators
+  U+2028/U+2029.
+* `_WebView2_JsonUnquote($sJson)` decodes a JSON string literal, such as the text result
+  of `_WebView2_ExecuteScript()`. A malformed literal is rejected with `@error = 1`.
 * JSON payloads built by the UDF (`WV2_Chart`, `WV2_Animation`, `WV2React_*`,
   `SQLiteManager`) use these helpers for every dynamic field.
+
+### Values into a page and text out of it
+
+The page interaction functions in `WebView2_Dom.au3` are the safe default for both
+directions:
+
+* `_WebView2_SetElementValue()` passes the value to the page as a JSON string literal.
+  The value never becomes part of the script code, so quotes, backslashes or markup in a
+  value stay data. The application does not need to escape anything.
+* What `_WebView2_GetElementText()`, `_WebView2_GetElementValue()`,
+  `_WebView2_GetElementAttribute()` and `_WebView2_GetElementProperty()` return is page
+  content. Validate it like a `postMessage` payload.
+* A click from `_WebView2_ClickElement()` is a scripted click (`isTrusted = false`).
+* Only the top-level document is searched: no frames, no shadow DOM. An application that
+  has to reach a frame still needs its own script, under the escaping rules above.
+
+Before typing a password or an API key into a form, compare the URL that
+`_WebView2_GetSource()` returns with the origin you expect. A redirect can present an
+identical form on another origin.
 
 ### JavaScript -> HTML
 
@@ -95,10 +119,17 @@ as SQL literals by `SQLiteManager`'s import/dump code.
 * `bin/*.dll` and `bin/webview2.nupkg` are prebuilt Microsoft/AutoIt artifacts that ship
   with the UDF. The C source in `src/` is the reference for `WebView2Helper.dll`; rebuild
   it locally if you need a binary that matches the current source.
-* `_WebView2_JsonEscape()` escapes the control characters U+0001 to U+001F. U+0000 is not
-  escaped, because AutoIt's string functions do not handle a NUL needle reliably. A value
-  that can carry a NUL byte must not be passed into a JSON payload.
+* `_WebView2_ExecuteScript()` returns a late answer as the result of the next call: a
+  script that ran past its timeout keeps running, and when its result arrives before the
+  next call's own result, that call returns it. Keep such scripts short, or use the page
+  interaction functions, which label every script and drop a late answer. A result that
+  contains an unpaired surrogate never arrives: the call ends with `@error = 4`.
 * The escape helpers produce a JSON/JS string literal. They do not HTML-escape, so a
   value that is placed inside an HTML attribute or an HTML `<script>` block must be
   escaped for that context as well. `_WebView2_ExecuteScript()` runs in the page's
   script context and is therefore not affected.
+* `_WebView2_SetScriptDialogCallback()` is an explicit decision by the caller. Accepting
+  every dialog also accepts `beforeunload`, so a page may leave without asking; dismissing
+  every dialog keeps a page that asks `beforeunload` from navigating. Choose a callback
+  when the page matters. A document that already exists keeps the dialogs it was created
+  with; the function must run before the first navigation.

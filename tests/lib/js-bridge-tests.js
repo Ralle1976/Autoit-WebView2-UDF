@@ -328,7 +328,7 @@ function testNoUnsafeInlineHandlers() {
 }
 
 function testAutoItBridgeRules() {
-    const native = fs.readFileSync(path.join(ROOT, 'Include', 'WebView2_Native.au3'), 'utf8');
+    const json = fs.readFileSync(path.join(ROOT, 'Include', 'WebView2_Json.au3'), 'utf8');
     for (const [needle, label] of [
         ['Func _WebView2_JsonEscape', 'escaping helper missing'],
         ['Func _WebView2_JsonQuote', 'quoting helper missing'],
@@ -338,9 +338,10 @@ function testAutoItBridgeRules() {
         ['Chr(12)', 'form feed escape missing'],
         ['Chr(13)', 'CR escape missing'],
         ['0x2028', 'U+2028 escape missing'],
-        ['0x2029', 'U+2029 escape missing']
+        ['0x2029', 'U+2029 escape missing'],
+        ['For $i = 0 To 31', 'the remaining control characters, U+0000 included, are not escaped']
     ]) {
-        assert(native.includes(needle), label);
+        assert(json.includes(needle), label);
     }
 
     const files = walkFiles(ROOT, '.au3');

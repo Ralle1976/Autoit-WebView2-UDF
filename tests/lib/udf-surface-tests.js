@@ -7,6 +7,10 @@
  *      appears in the README API tables and in the wiki API reference
  *   2. every function documented in README or wiki actually exists
  *      as a public Func in Include/*.au3
+ *   3. every Include/*.au3 file is listed in the README file structure
+ *   4. no function is defined in two Include files
+ *   5. in the page interaction modules, every function is either an internal
+ *      _WV2 helper or listed in #CURRENT#
  *
  * Everything runs locally - no network access, no external services.
  */
@@ -76,13 +80,18 @@ const udfFiles = fs.readdirSync(INCLUDE_DIR)
 
 const udfFunctions = new Set();
 const documented = new Set(); // union of #CURRENT# blocks over all UDF files
+const definedIn = new Map(); // function name -> the files that define it
+const currentByFile = new Map();
 
 for (const file of udfFiles) {
     const content = read(path.join(INCLUDE_DIR, file));
     for (const m of content.matchAll(/^Func (_[A-Za-z0-9_]+)/gm)) {
         udfFunctions.add(m[1]);
+        if (!definedIn.has(m[1])) definedIn.set(m[1], []);
+        definedIn.get(m[1]).push(file);
     }
-    for (const name of extractCurrentBlock(content)) {
+    currentByFile.set(file, extractCurrentBlock(content));
+    for (const name of currentByFile.get(file)) {
         documented.add(name);
     }
 }
@@ -119,6 +128,21 @@ const readmeTree = read(README);
 for (const file of udfFiles) {
     if (!readmeTree.includes(file)) {
         problems.push(`${file}: exists in Include/ but missing from README file structure`);
+    }
+}
+
+// 4. No function is defined twice: which copy runs would depend on the include order
+for (const [name, files] of definedIn) {
+    if (files.length > 1) problems.push(`${name}: defined in ${files.join(' and ')}`);
+}
+
+// 5. In the modules of the page interaction feature only names with the internal
+//    prefix _WV2 stay out of #CURRENT#; every other function there is public API
+for (const file of ['WebView2_Dom.au3', 'WebView2_Execute.au3', 'WebView2_Json.au3']) {
+    for (const [name, files] of definedIn) {
+        if (files.length === 1 && files[0] === file && !name.startsWith('_WV2') && !currentByFile.get(file).includes(name)) {
+            problems.push(`${file}: ${name} is neither an internal _WV2 helper nor listed in #CURRENT#`);
+        }
     }
 }
 

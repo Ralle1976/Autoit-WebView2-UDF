@@ -227,6 +227,97 @@ Solutions for common WebView2 UDF issues.
 
 ---
 
+### ExecuteScript returns the result of an earlier script
+
+**Symptoms:**
+- `_WebView2_ExecuteScript()` returns a result that belongs to a script sent earlier
+- The call that sent that script ended with `@error = 4` (no result within its timeout)
+
+**Cause:**
+- A script that takes longer than the timeout keeps running. Its result arrives at
+  the next call, which returns it as its own result.
+
+**Solutions:**
+
+1. **Keep scripts short** - each script must answer within its timeout
+
+2. **Use the page interaction functions** - they are safe against a late result:
+   ```autoit
+   Local $sStatus = _WebView2_GetElementText($aWebView, "#status")
+   ```
+
+---
+
+### Page hangs on alert(), confirm() or prompt()
+
+**Symptoms:**
+- A click or a script never returns; page interaction calls end with `@error = 2`/`@extended = 2`
+- The page shows a dialog of the runtime, or it simply stays blocked in an automation
+
+**Cause:**
+- The page called `alert()`, `confirm()` or `prompt()`. The runtime shows its own dialog by
+  default, and the page's script waits for the answer.
+
+**Solutions:**
+
+1. **Answer the dialogs from AutoIt** - install the policy after `_WebView2_Create()` and
+   before the first navigation:
+   ```autoit
+   _WebView2_SetScriptDialogCallback($aWebView)          ; dismiss every dialog
+   ; _WebView2_SetScriptDialogCallback($aWebView, True)  ; or accept every dialog
+   _WebView2_Navigate($aWebView, $sUrl)
+   ```
+
+2. **Decide per dialog** - name a function:
+   ```autoit
+   Func _OnDialog($sKind, $sMessage, $sUri, $sDefaultText)
+       If $sKind = "confirm" And $sMessage = "Place order?" Then Return True
+       Return False
+   EndFunc
+
+   _WebView2_SetScriptDialogCallback($aWebView, "_OnDialog")
+   ```
+
+A call after the page loaded does not reach that page: the runtime reads the setting when
+it creates a document. Navigate again, or install the policy first.
+
+---
+
+### SetElementValue ends with @error = 5, or GetElementText returns text without line breaks
+
+**Symptoms:**
+- `_WebView2_SetElementValue()` ends with `@error = 5`
+- `_WebView2_GetElementText()` returns text without its line breaks
+
+**Causes:**
+- The element refused the value; `@extended` says why
+- The element is not displayed (hidden, or inside a collapsed `<details>`), so it is read
+  as written (`textContent`), which has no line feeds
+
+**Solutions:**
+
+1. **Read `@extended`** after `_WebView2_SetElementValue()`:
+   ```autoit
+   _WebView2_SetElementValue($aWebView, "#name", $sValue)
+   If @error = 5 Then ConsoleWrite("Refused, @extended = " & @extended & @CRLF)
+   ```
+
+   - **4**: Element is disabled → Wait until the page enables it
+   - **5**: File input → Click it with `_WebView2_ClickElement()`
+   - **6**: Checkbox or radio button → Click it with `_WebView2_ClickElement()`
+   - **7**: No such option → Pass the `value` of one of its `<option>` elements
+   - **8**: The browser changed the value, for example a line break in a single-line
+     input → Remove the line breaks
+
+2. **Show the element before reading it** - open the `<details>` section it is in, or unhide it
+
+The page interaction functions do not use the error codes of `_WebView2_Create()` above:
+`@error = 4` means that no element matches the selector, `@error = 3` that a wait ran out
+of time. See [Page Interaction](API-Reference.md#page-interaction-webview2_domau3) in the
+API reference for all codes.
+
+---
+
 ### Polling pattern not working
 
 **Symptoms:**

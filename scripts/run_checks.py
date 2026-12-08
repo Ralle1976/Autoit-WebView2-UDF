@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Run every check this repository can run without a compiler.
 
-Steps: public hygiene, WebView2 protocol, JavaScript syntax (node --check) and, when Au3Check.exe
-is available, the AutoIt syntax of every .au3 file.
+Steps: public hygiene, WebView2 protocol, JavaScript syntax (node --check), the AutoIt
+syntax of every .au3 file (Au3Check) and the AutoIt self-tests (AutoIt3.exe); the last two
+only run when the tool is available.
 
 Usage:
-    python scripts/run_checks.py [--au3check <Au3Check.exe>]
+    python scripts/run_checks.py [--au3check <Au3Check.exe>] [--autoit3 <AutoIt3.exe>]
 
-Au3Check.exe is located through --au3check, the AU3CHECK environment variable or an AutoIt
-installation in its default location; otherwise the AutoIt step is reported as skipped.
+Each tool is located through its option, the AU3CHECK or AUTOIT3 environment variable or
+an AutoIt installation in its default location; otherwise its step is reported as skipped.
 REQUIRE_TOOLS=1 (set by CI) turns a missing Node.js into a failure instead of a skip.
 """
 
@@ -25,16 +26,17 @@ from check_public_hygiene import list_working_tree_files
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT_CHECKS = ["check_public_hygiene.py", "check_protocol.py"]
+SELF_TEST_DIR = REPO_ROOT / "tests" / "au3"
 
 
 def working_tree_files(suffix: str) -> list[Path]:
     return [path for path in list_working_tree_files(REPO_ROOT) if path.suffix.lower() == suffix]
 
 
-def find_au3check(explicit: str | None) -> Path | None:
-    candidates = [explicit, os.environ.get("AU3CHECK")]
-    for variable in ("ProgramFiles(x86)", "ProgramFiles"):
-        candidates.append(os.path.join(os.environ.get(variable, ""), "AutoIt3", "Au3Check.exe"))
+def find_tool(explicit: str | None, variable: str, file_name: str) -> Path | None:
+    candidates = [explicit, os.environ.get(variable)]
+    for base in ("ProgramFiles(x86)", "ProgramFiles"):
+        candidates.append(os.path.join(os.environ.get(base, ""), "AutoIt3", file_name))
     return next((Path(candidate) for candidate in candidates if candidate and Path(candidate).is_file()), None)
 
 
@@ -58,9 +60,25 @@ def check_autoit(au3check: Path, files: list[Path]) -> list[str]:
     return findings
 
 
+def self_test_files() -> list[Path]:
+    return sorted(SELF_TEST_DIR.glob("*SelfTest.au3"))
+
+
+def run_self_tests(autoit3: Path, files: list[Path]) -> list[str]:
+    findings = []
+    for path in files:
+        process = subprocess.run([str(autoit3), "/ErrorStdOut", str(path)], cwd=path.parent, capture_output=True,
+                                 text=True, errors="replace", timeout=120)
+        # A syntax error or a crash leaves no result line, whatever the exit code says
+        if process.returncode != 0 or "RESULT: ALL CHECKS PASSED" not in process.stdout:
+            findings.append(f"{path.relative_to(REPO_ROOT).as_posix()}: AutoIt self-test failed\n{process.stdout.strip()}")
+    return findings
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run every repository check.")
     parser.add_argument("--au3check", help="path to Au3Check.exe; enables the AutoIt syntax check")
+    parser.add_argument("--autoit3", help="path to AutoIt3.exe; runs the self-tests in tests/au3")
     args = parser.parse_args()
 
     failed = 0
@@ -70,14 +88,19 @@ def main() -> int:
 
     required = os.environ.get("REQUIRE_TOOLS") == "1"
     steps = [
-        ("JavaScript syntax (node --check)", shutil.which("node"), ".js", check_javascript, required),
-        ("AutoIt syntax (Au3Check)", find_au3check(args.au3check), ".au3", check_autoit, False),
+        ("JavaScript syntax (node --check)", shutil.which("node"), lambda: working_tree_files(".js"),
+         check_javascript, required),
+        ("AutoIt syntax (Au3Check)", find_tool(args.au3check, "AU3CHECK", "Au3Check.exe"),
+         lambda: working_tree_files(".au3"), check_autoit, False),
+        ("AutoIt self-tests (AutoIt3)", find_tool(args.autoit3, "AUTOIT3", "AutoIt3.exe"),
+         self_test_files, run_self_tests, False),
     ]
-    for name, tool, suffix, check, needed in steps:
-        files = working_tree_files(suffix)
+    for name, tool, select, check, needed in steps:
+        files = select()
         if tool is None:
             state = "FAILED" if needed else "SKIPPED"
-            print(f"{state}: {name} over {len(files)} file(s), tool not found.", file=sys.stderr if needed else sys.stdout)
+            print(f"{state}: {name} over {len(files)} file(s), tool not found.",
+                  file=sys.stderr if needed else sys.stdout)
             failed += needed
             continue
         print(f"==> {name}", flush=True)

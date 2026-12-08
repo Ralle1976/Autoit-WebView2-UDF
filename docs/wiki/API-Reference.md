@@ -337,36 +337,52 @@ EndIf
 
 ### _WebView2_ExecuteScript
 
-Executes JavaScript and returns the result (synchronous).
+Executes JavaScript and waits for the result (synchronous). Defined in
+`WebView2_Execute.au3`, which `WebView2_Native.au3` includes.
 
 ```autoit
-Local $sResult = _WebView2_ExecuteScript($aWebView, $sScript)
+Local $sResult = _WebView2_ExecuteScript($aWebView, $sScript [, $iTimeout = 5000])
 ```
 
 **Parameters:**
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| $aWebView | Array | WebView2 handle array |
+| $aWebView | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
 | $sScript | String | JavaScript code to execute |
+| $iTimeout | Integer | (Optional) Maximum wait in ms for the result. Default: 5000 |
 
 **Return Value:**
-- Success: JSON-encoded result string
-- Failure: Empty string or "null"
+- Success: the result as JSON text (a string including the quotes; `null` when the script
+  returns `undefined` or throws)
+- Failure: empty string with @error:
+  - 1 = No WebView2 pointer
+  - 2 = Completion handler could not be created
+  - 3 = ExecuteScript failed (@extended = HRESULT)
+  - 4 = No result within $iTimeout
 
 **Notes:**
-- Result is JSON-encoded (strings include quotes)
-- Use `Json_Decode()` for complex objects
+- Result is JSON-encoded (strings include quotes). Decode a text result with
+  `_WebView2_JsonUnquote`; use `Json_Decode()` (the JSON.au3 UDF) or another JSON parser
+  for objects and arrays
+- **A late answer:** a script that runs longer than $iTimeout keeps running. Its result
+  arrives at the next call, which returns it as its own result when it gets there before
+  that call's own answer. Keep scripts short, or use the page interaction functions,
+  which label their scripts and drop a late answer
+- A result is cut at 16 777 216 characters. A result holding an unpaired surrogate never
+  arrives: the call ends with @error = 4
 - For async operations, use polling pattern
 
 **Examples:**
 ```autoit
 ; Get page title
 Local $sTitle = _WebView2_ExecuteScript($aWebView, "document.title")
-ConsoleWrite("Title: " & $sTitle & @CRLF)  ; Output: "My Page Title"
+If Not @error Then $sTitle = _WebView2_JsonUnquote($sTitle)   ; My Page Title
+ConsoleWrite("Title: " & $sTitle & @CRLF)
 
 ; Get element value
 Local $sValue = _WebView2_ExecuteScript($aWebView, "document.getElementById('myInput').value")
+If Not @error Then $sValue = _WebView2_JsonUnquote($sValue)
 
 ; Call JavaScript function
 _WebView2_ExecuteScript($aWebView, "showAlert('Hello from AutoIt!')")
@@ -379,7 +395,8 @@ Local $sData = _WebView2_ExecuteScript($aWebView, "JSON.stringify({name: 'Test',
 
 ### _WebView2_ExecuteScriptAsync
 
-Executes JavaScript asynchronously (fire-and-forget).
+Hands JavaScript to the page and returns at once (fire-and-forget). No result is
+collected. Defined in `WebView2_Execute.au3`, which `WebView2_Native.au3` includes.
 
 ```autoit
 _WebView2_ExecuteScriptAsync($aWebView, $sScript)
@@ -389,10 +406,20 @@ _WebView2_ExecuteScriptAsync($aWebView, $sScript)
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| $aWebView | Array | WebView2 handle array |
+| $aWebView | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
 | $sScript | String | JavaScript code to execute |
 
-**Return Value:** None
+**Return Value:**
+- Success: `True`, the script was handed to the WebView2
+- Failure: `False` with @error:
+  - 1 = No WebView2 pointer
+  - 2 = Completion handler could not be created
+  - 3 = ExecuteScript failed (@extended = HRESULT)
+
+**Notes:**
+- The function never calls a callback. A third parameter exists for compatibility and is
+  ignored. To read a result, use `_WebView2_ExecuteScript`
+- Nothing reports an exception the script throws in the page
 
 **Use Cases:**
 - UI updates that don't need a return value
@@ -987,9 +1014,17 @@ EndFunc
 
 ---
 
+## JSON String Literals (WebView2_Json.au3)
+
+A JSON string literal is the one shape both directions of the script bridge agree on:
+`_WebView2_JsonQuote` turns AutoIt text into a JavaScript string, `_WebView2_JsonUnquote`
+turns the text that `_WebView2_ExecuteScript` returns back into AutoIt text. Only string
+literals are handled; for objects and arrays use a JSON parser. The file is included by
+`WebView2_Native.au3`, so including the native UDF is enough.
+
 ### _WebView2_JsonEscape
 
-Escapes a string for use inside a JSON or JavaScript string literal.
+Escapes a string for use inside a JSON or JavaScript string literal, without the quotes.
 
 ```autoit
 Local $sEscaped = _WebView2_JsonEscape($sText)
@@ -999,9 +1034,10 @@ Local $sEscaped = _WebView2_JsonEscape($sText)
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| $sText | String | Text to escape |
+| $sValue | String | Text to escape |
 
-**Return Value:** Escaped string (backslashes, double quotes, control characters and the JavaScript line separators U+2028/U+2029)
+**Return Value:** Escaped text: backslash, double quote, control characters (NUL as `\u0000`)
+and the JavaScript line separators U+2028/U+2029
 
 **Security:** Never interpolate raw text into scripts - see [SECURITY.md](../../SECURITY.md).
 
@@ -1019,7 +1055,7 @@ Local $sQuoted = _WebView2_JsonQuote($sText)
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| $sText | String | Text to escape and quote |
+| $sValue | String | Text to escape and quote |
 
 **Return Value:** Quoted JSON string literal, ready for concatenation into a script
 
@@ -1031,6 +1067,468 @@ _WebView2_ExecuteScript($aWebView, "showMessage(" & _WebView2_JsonQuote($sUser) 
 
 ---
 
+### _WebView2_JsonUnquote
+
+Decodes a JSON string literal, such as the result of `_WebView2_ExecuteScript`.
+
+```autoit
+Local $sTitle = _WebView2_ExecuteScript($aWebView, "document.title")
+If Not @error Then $sTitle = _WebView2_JsonUnquote($sTitle)
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $sJson | String | JSON string literal including the surrounding double quotes |
+
+**Return Value:**
+- Success: the decoded text (may be empty)
+- Failure: empty string with @error = 1 and @extended = the 1-based position of the first
+  defect in $sJson
+
+**Notes:**
+- Decodes `\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t` and `\uXXXX`
+- A result that is not text (`null`, a number, `true` or `false`) is rejected with @error = 1
+- Do not strip the quotes with `StringReplace` or `StringTrimLeft`/`StringTrimRight`: an
+  escaped quote or a line feed inside the text stays escaped
+
+**Example:**
+```autoit
+Local $sResult = _WebView2_ExecuteScript($aWebView, "document.querySelector('#name').value")
+If Not @error Then
+    Local $sName = _WebView2_JsonUnquote($sResult)
+    If @error Then ConsoleWrite("not a text result, defect at position " & @extended & @CRLF)
+EndIf
+```
+
+---
+
+## Page Interaction (WebView2_Dom.au3)
+
+Functions that wait for, read, fill and click page elements, the way IE.au3 once drove the
+Internet Explorer. Each call runs one short JavaScript snippet in the page, so the page
+needs no knowledge of AutoIt. The file is included by `WebView2_Native.au3`, so including
+the native UDF is enough.
+
+Every function takes the array from `_WebView2_Create` (or the raw ICoreWebView2 pointer)
+and a CSS selector; `document.querySelector` alone decides what a valid selector is. All
+of them report through the same codes:
+
+| @error | @extended | Meaning |
+|--------|-----------|---------|
+| 1 | 1 | No valid WebView2 pointer |
+| 1 | 2 | Selector missing or not text |
+| 1 | 3 | Timeout is not a number or is negative (`_WebView2_WaitForElement`) |
+| 1 | 4 | Name missing or not text |
+| 1 | 5 | Value is neither text nor a number |
+| 2 | 1 | The page rejected the selector (a line on the console) |
+| 2 | 2 | The page did not answer until the wait ran out |
+| 2 | 3 | Unexpected result (a line on the console) |
+| 2 | 4 | The page threw an exception (a line on the console) |
+| 3 | 0 | `_WebView2_WaitForElement`: the element did not appear in time |
+| 4 | 0 | No element matches the selector |
+| 5 | 1–8 | The element cannot give or take what was asked (see the function) |
+
+Limits, by design: a call keeps the AutoIt script waiting for at most its timeout (Windows
+messages are pumped meanwhile, so the window stays responsive and web messages still
+arrive); a scripted click is untrusted (`isTrusted = false`), so some sites ignore it; only
+the top-level document is searched - no child frames, no shadow DOM. Use one WebView2 at a
+time: a second call while one waits is not supported.
+
+Everything read from a page is **untrusted** input - see [SECURITY.md](../../SECURITY.md).
+A runnable demo is [Examples/Example_PageInteraction.au3](../../Examples/Example_PageInteraction.au3).
+
+### _WebView2_WaitForElement
+
+Waits until an element matching a CSS selector exists.
+
+```autoit
+_WebView2_WaitForElement($aWebView, $sSelector [, $iTimeout = 30000])
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $vWebView2 | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
+| $sSelector | String | CSS selector |
+| $iTimeout | Integer | (Optional) Maximum wait in ms. Default: 30000. 0 checks once |
+
+**Return Value:**
+- Success: `True`, the element exists
+- Failure: `False` with @error:
+  - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector, 3 timeout is not a number or is negative)
+  - 2 = Script failed (@extended: 1 selector rejected by the page, 2 the page did not answer until the wait ran out, 3 unexpected result, 4 the page threw an exception)
+  - 3 = Timeout: the page kept answering that there is no such element
+
+**Notes:**
+- Checks immediately, then every 50 ms. A rejected selector ends the wait at once instead
+  of waiting for the timeout
+- What counts as invalid is decided by the page: `#` is rejected, while `[unclosed` is
+  accepted and matches nothing, which ends in a timeout
+- A busy page (a long script, a script dialog) lets one check after the other run out of
+  time; the wait keeps asking while time is left and ends like its last check: @error 3
+  if the page said "not there", 2/2 if the page did not answer
+
+**Example:**
+```autoit
+#include "Include\WebView2_Native.au3"
+
+_WebView2_Navigate($aWebView, "https://example.com/login")
+If Not _WebView2_WaitForElement($aWebView, "#username", 10000) Then
+    MsgBox(16, "Error", "The login form did not appear (error " & @error & ")")
+EndIf
+```
+
+---
+
+### _WebView2_ElementExists
+
+Checks whether an element matching a CSS selector exists.
+
+```autoit
+Local $bExists = _WebView2_ElementExists($aWebView, "#cookie-banner")
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $vWebView2 | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
+| $sSelector | String | CSS selector |
+
+**Return Value:**
+- `True` - the element exists
+- `False` and @error = 0 - there is no such element
+- `False` and @error: 1 invalid input or 2 script failed, codes as for `_WebView2_WaitForElement`
+
+**Notes:**
+- Tell "not there" from "the call failed" by @error, not by the return value
+- Checks once and answers at once; to wait for an element, use `_WebView2_WaitForElement`
+
+**Example:**
+```autoit
+If _WebView2_ElementExists($aWebView, "#cookie-banner") Then
+    _WebView2_ClickElement($aWebView, "#accept")
+EndIf
+```
+
+---
+
+### _WebView2_GetElementText
+
+Gets the text of an element as displayed.
+
+```autoit
+Local $sText = _WebView2_GetElementText($aWebView, "#status")
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $vWebView2 | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
+| $sSelector | String | CSS selector |
+
+**Return Value:**
+- Success: the text as displayed; empty if the element has none. An element that is not
+  displayed (hidden, or in a collapsed section such as a closed `<details>`) is read like
+  `textContent`
+- Failure: empty string with @error:
+  - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector)
+  - 2 = Script failed (@extended 1 to 4, as for `_WebView2_WaitForElement`)
+  - 4 = No element matches the selector
+
+**Notes:**
+- A displayed element gives its `innerText`: script and style content and hidden children
+  are left out, block elements are separated by a line feed, inline elements are joined
+  without a separator
+- The browser returns an empty `innerText` for everything inside a collapsed section, so
+  the function reads `textContent` there, as the browser itself does for a hidden element.
+  Such text is not formatted: no line feeds, hidden children included
+- The text is untrusted input: never use it in `Execute()`, `Run()`, `ShellExecute()`,
+  `IniWrite()` or a script string without `_WebView2_JsonQuote()`
+
+**Example:**
+```autoit
+Local $sStatus = _WebView2_GetElementText($aWebView, "#status")
+If Not @error Then ConsoleWrite("Page says: " & $sStatus & @CRLF)
+```
+
+---
+
+### _WebView2_GetElementValue
+
+Gets the current value of a form element.
+
+```autoit
+Local $sValue = _WebView2_GetElementValue($aWebView, "#name")
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $vWebView2 | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
+| $sSelector | String | CSS selector |
+
+**Return Value:**
+- Success: the value as text; empty if the element has none
+- Failure: empty string with @error:
+  - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector)
+  - 2 = Script failed (@extended 1 to 4, as for `_WebView2_WaitForElement`)
+  - 4 = No element matches the selector
+  - 5 = The element has no value property (@extended 1)
+
+**Notes:**
+- Checkboxes and radios return the value they submit, not whether they are ticked; read
+  the property `checked` with `_WebView2_GetElementProperty` instead
+- The value is untrusted input: never use it in `Execute()`, `Run()`, `ShellExecute()`,
+  `IniWrite()` or a script string without `_WebView2_JsonQuote()`
+
+---
+
+### _WebView2_GetElementAttribute
+
+Gets an attribute of an element as written in the markup.
+
+```autoit
+_WebView2_GetElementAttribute($aWebView, $sSelector, $sName)
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $vWebView2 | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
+| $sSelector | String | CSS selector |
+| $sName | String | Attribute name |
+
+**Return Value:**
+- Success: the attribute value as text
+- Failure: empty string with @error:
+  - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector, 4 empty attribute name)
+  - 2 = Script failed (@extended 1 to 4, as for `_WebView2_WaitForElement`)
+  - 4 = No element matches the selector
+  - 5 = The attribute is not set (@extended 1)
+
+**Notes:**
+- The attribute is not the current state: `checked`, `disabled` and `value` change without
+  the attribute. After filling a field, `value` is still not set as an attribute when the
+  markup had none. Read the current state with `_WebView2_GetElementValue` or
+  `_WebView2_GetElementProperty`
+- The attribute value is untrusted input: never use it in `Execute()`, `Run()`,
+  `ShellExecute()`, `IniWrite()` or a script string without `_WebView2_JsonQuote()`
+
+**Example:**
+```autoit
+Local $sTarget = _WebView2_GetElementAttribute($aWebView, "#send", "type")
+If @error = 5 Then ConsoleWrite("the button has no type attribute" & @CRLF)
+```
+
+---
+
+### _WebView2_GetElementProperty
+
+Gets the current value of a JavaScript property of an element.
+
+```autoit
+_WebView2_GetElementProperty($aWebView, $sSelector, $sName)
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $vWebView2 | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
+| $sSelector | String | CSS selector |
+| $sName | String | Property name, for example `"checked"`, `"disabled"` or `"selectedIndex"` |
+
+**Return Value:**
+- Success: the property value as text, as JavaScript writes it (`true`, `false`, `3`, ...)
+- Failure: empty string with @error:
+  - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector, 4 empty property name)
+  - 2 = Script failed (@extended 1 to 4, as for `_WebView2_WaitForElement`)
+  - 4 = No element matches the selector
+  - 5 = The element has no such property (@extended 1)
+
+**Notes:**
+- This is the current state, unlike `_WebView2_GetElementAttribute`
+- An object comes back as its JavaScript text (`[object Object]`), not as JSON: read one
+  value at a time
+- The value is untrusted input: never use it in `Execute()`, `Run()`, `ShellExecute()`,
+  `IniWrite()` or a script string without `_WebView2_JsonQuote()`
+
+**Example:**
+```autoit
+Local $sChecked = _WebView2_GetElementProperty($aWebView, "#ok", "checked")   ; "true" or "false"
+Local $sIndex = _WebView2_GetElementProperty($aWebView, "#choice", "selectedIndex")
+```
+
+---
+
+### _WebView2_SetElementValue
+
+Sets the value of a form element and fires `input` and `change` events.
+
+```autoit
+_WebView2_SetElementValue($aWebView, $sSelector, $sValue)
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $vWebView2 | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
+| $sSelector | String | CSS selector |
+| $sValue | String/Number | New value: text or a number |
+
+**Return Value:**
+- Success: `True`, the element holds the value
+- Failure: `False` with @error:
+  - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector, 5 value is neither text nor a number)
+  - 2 = Script failed (@extended 1 to 4, as for `_WebView2_WaitForElement`)
+  - 4 = No element matches the selector
+  - 5 = The value cannot be set (@extended: 1 element has no value property, 2 value has no setter, 4 element is disabled, 5 file input, 6 checkbox or radio, 7 select element without an option of that value, 8 the browser did not take the value as it was given)
+
+**Notes:**
+- The value goes through the setter on the prototype chain and is followed by an `input`
+  and a `change` event, so frameworks such as React take notice. No other event is fired:
+  a page that reacts to key events or on blur alone does not see the change
+- `True` means the element holds the value character for character. The browser does not
+  take every value as given: a single-line input drops line breaks, a textarea turns CRLF
+  into LF, a number input refuses text. That is reported as @error 5/8 (the element may
+  hold a changed value); remove line breaks or CR first. Readonly elements are set
+- A number is set as AutoIt writes it; a computed large number can come in exponent form,
+  so pass text when the page expects plain digits
+- Quotes, backslashes and line breaks in the value need no escaping
+- To tick a checkbox or choose a radio button, click it with `_WebView2_ClickElement`
+- After a navigation, confirm the page before filling in secrets: a redirect can lead to
+  another site that uses the same selector (see [SECURITY.md](../../SECURITY.md))
+
+**Example:**
+```autoit
+#include "Include\WebView2_Native.au3"
+
+_WebView2_WaitForElement($aWebView, "#name", 10000)
+_WebView2_SetElementValue($aWebView, "#name", 'O"Brien \ Admin')
+_WebView2_SetElementValue($aWebView, "#choice", "b")     ; the value of the <option> element
+_WebView2_ClickElement($aWebView, "#send")
+```
+
+---
+
+### _WebView2_ClickElement
+
+Clicks an element.
+
+```autoit
+_WebView2_ClickElement($aWebView, "#send")
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $vWebView2 | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
+| $sSelector | String | CSS selector |
+
+**Return Value:**
+- Success: `True`
+- Failure: `False` with @error:
+  - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector)
+  - 2 = Script failed (@extended 1 to 4, as for `_WebView2_WaitForElement`)
+  - 4 = No element matches the selector
+  - 5 = Not clickable (@extended: 3 element has no click method, 4 element is disabled)
+
+**Notes:**
+- A scripted click is untrusted (`isTrusted = false`); some sites ignore it
+- `True` means the click was dispatched, not that the page reacted to it
+- Use it to tick a checkbox or choose a radio button: `_WebView2_SetElementValue` refuses those
+
+**Example:**
+```autoit
+_WebView2_ClickElement($aWebView, "#send")
+ConsoleWrite(_WebView2_GetElementText($aWebView, "#status") & @CRLF)
+```
+
+---
+
+## Script Dialogs (WebView2_Dialog.au3)
+
+A page that calls `alert()`, `confirm()`, `prompt()` or raises `beforeunload` stops its own
+script until the dialog is answered. The runtime shows its own dialog by default, so in an
+automation nobody answers it and every call runs into its timeout. The function in this
+file answers the dialogs from AutoIt. The file is included by `WebView2_Native.au3`, so
+including the native UDF is enough.
+
+Install the policy after `_WebView2_Create` and **before the first navigation**: the
+runtime reads the setting when it creates a document, so a page that is already loaded
+keeps its own dialogs. Every later navigation of the instance is covered, and the policy
+itself can be changed at any time.
+
+| Policy | dismiss (default) | accept | callback |
+|--------|-------------------|--------|----------|
+| `confirm()` returns | `false` | `true` | your decision |
+| `prompt()` returns | `null` | its default text | the text your callback returns |
+| `beforeunload` | keeps the page | lets the navigation continue | your decision |
+
+The callback runs on the UI thread while the page waits. It must not call a WebView2
+function - decide and return. Message, address and default text are untrusted page
+content. No dialog writes a line to the console.
+
+### _WebView2_SetScriptDialogCallback
+
+Answers the JavaScript dialogs of the instance.
+
+```autoit
+#include "Include\WebView2_Native.au3"
+
+$aWebView = _WebView2_Create($hGUI, 0, 0, 1000, 700)
+_WebView2_SetScriptDialogCallback($aWebView)                    ; dismiss every dialog
+_WebView2_Navigate($aWebView, "https://example.com/order")
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $vWebView2 | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
+| $vCallback | Bool/String | Optional. `False` (default) dismisses every dialog, `True` accepts every dialog, a function name decides per dialog (see below) |
+
+**Return Value:**
+- Success: `True`
+- Failure: `False` with @error:
+  - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 the callback is neither True/False nor a defined function)
+  - 2 = The dialog event could not be set up (@extended: 1 the settings did not change, 2 the event could not be registered)
+
+**Notes:**
+- Call it before the first navigation. A document that already exists keeps the dialogs it was created with (measured on Runtime 158.0.4370.61).
+- A second call changes the policy only; the event stays registered once and the callback does not fire twice.
+- A function name is called as `YourFunc($sKind, $sMessage, $sUri, $sDefaultText)`. `$sKind` is `"alert"`, `"confirm"`, `"prompt"`, `"beforeunload"` or `"unknown"`. Return `True` to accept, `False` (or nothing) to dismiss, or a text to accept and use it as the result of `prompt`. Any other return value dismisses.
+- The callback runs while the page waits: it must not call a WebView2 function.
+- One policy per process; each instance keeps its own event, the last policy set wins.
+
+**Example:**
+```autoit
+Func _OnDialog($sKind, $sMessage, $sUri, $sDefaultText)
+    If $sKind = "prompt" Then Return "Ada"
+    If $sKind = "confirm" And $sMessage = "Place order?" Then Return True
+    Return False
+EndFunc
+
+_WebView2_SetScriptDialogCallback($aWebView, "_OnDialog")
+_WebView2_ClickElement($aWebView, "#order")
+ConsoleWrite(_WebView2_GetElementText($aWebView, "#confirm-out") & @CRLF)   ; true
+```
+
+A runnable demo with all three policies is
+[Examples/Example_ScriptDialogs.au3](../../Examples/Example_ScriptDialogs.au3); `/proof`
+writes a report and a screenshot.
+
+---
+
 ## Error Codes Summary
 
 | Code | Constant | Description |
@@ -1039,6 +1537,11 @@ _WebView2_ExecuteScript($aWebView, "showMessage(" & _WebView2_JsonQuote($sUser) 
 | 2 | ERR_RUNTIME_NOT_INSTALLED | WebView2 Runtime not installed |
 | 3 | ERR_ENVIRONMENT_FAILED | Environment creation failed |
 | 4 | ERR_CONTROLLER_TIMEOUT | Controller creation timeout |
+
+These are the codes of `_WebView2_Create`. The page interaction functions use their own
+scheme - see the table at the top of [Page Interaction](#page-interaction-webview2_domau3) -
+and the script dialog function has its own two pairs (1/1, 1/2, 2/1, 2/2) - see
+[Script Dialogs](#script-dialogs-webview2_dialogau3).
 
 ---
 

@@ -1,0 +1,187 @@
+# Rahmenplan — Autoit-WebView2-UDF
+
+**Stand:** 2026-12-08 · **Meilensteine:** Seiten-Interaktion (Wave 3), Skript-Dialoge (Wave 4) · **Ziel-Branch:** `main`
+
+Der Rahmenplan ist der interne Plan des Projekts: wohin das Produkt soll, woran es
+gemessen wird, was es nicht sein soll und in welcher Reihenfolge fehlende Kernfunktionen
+geschlossen werden. Die Nutzer-Doku bleibt README und Wiki; hier steht das Warum.
+
+## 1. Vision
+
+Eine AutoIt-Anwendung steuert eine moderne Webseite so, wie es früher mit dem
+Internet Explorer möglich war: Element finden, darauf warten, es lesen, ausfüllen,
+anklicken — nativ über die Edge-WebView2-Runtime, ohne ActiveX und ohne Drittanbieter-OCX.
+
+## 2. Benchmark
+
+Gemessen wird an zwei realen Referenzprodukten:
+
+| Referenz | Stärke | Grenze |
+|---|---|---|
+| **AutoIt `IE.au3`** | Drei Zeilen für ein Formular (`_IEGetObjById` → `_IEFormElementSetValue` → `_IEAction`), gleicher Namensstil | Läuft nur mit der IE-Engine |
+| **Playwright / Puppeteer** | `waitForSelector`, `fill`, `click`, `textContent`, `getAttribute`; `fill` funktioniert auch mit React & Co. | Braucht eine Node-Laufzeit, kein AutoIt |
+
+### Der 15-Minuten-Test
+
+> „Auf einer Seite, die ich nicht besitze, ein Formular ausfüllen, das erst nach einer
+> Sekunde erscheint, und das Ergebnis lesen."
+
+| Weg | Aufwand | Fallstricke |
+|---|---|---|
+| `IE.au3` | 3 Zeilen | IE-Engine |
+| Playwright | 3 Zeilen | Node statt AutoIt |
+| **UDF bis Wave 2** | 15–30 Zeilen pro Formular: Handgeschriebenes JavaScript, `Sleep`-Raten, Entfernen der JSON-Anführungszeichen von Hand | Das Wiki zeigte ein falsches Entfernen (Anführungszeichen im Wert, `\"` und `\n` bleiben kodiert); Frameworks bekommen die Änderung nicht mit; kein Warten auf spät gerenderte Elemente |
+| **UDF ab Wave 3** | 3 Zeilen: `_WebView2_WaitForElement` → `_WebView2_SetElementValue` → `_WebView2_GetElementText` | — |
+
+### Fähigkeiten-Matrix
+
+| Fähigkeit | `IE.au3` | Playwright | UDF bis Wave 2 | UDF ab Wave 3 |
+|---|---|---|---|---|
+| Auf ein Element warten | `_IELoadWait` (nur Dokument) | `waitForSelector` | von Hand | `_WebView2_WaitForElement` |
+| Element prüfen | — | `isVisible`, `count` | von Hand | `_WebView2_ElementExists` |
+| Text lesen | `_IEPropertyGet(…, "innertext")` | `textContent` | von Hand | `_WebView2_GetElementText` |
+| Formularwert lesen / schreiben | `_IEFormElementGetValue` / `…SetValue` | `inputValue` / `fill` | von Hand | `_WebView2_GetElementValue` / `…SetElementValue` |
+| Attribut lesen | `_IEPropertyGet` (fester Satz) | `getAttribute` | von Hand | `_WebView2_GetElementAttribute` |
+| Eigenschaft lesen (`checked`, `selectedIndex`) | direkt am Objekt | `isChecked`, `evaluate` | von Hand | `_WebView2_GetElementProperty` |
+| Klicken | `_IEAction(…, "click")` | `click` | von Hand | `_WebView2_ClickElement` |
+| Skript-Dialoge (`alert`, `confirm`, `prompt`) | blockieren den Aufrufer | `page.on('dialog')`, ohne Handler automatisch verworfen | blockieren die Seite, bis ein Mensch klickt | `_WebView2_SetScriptDialogCallback` |
+| Script-Ergebnis dekodieren | — | — | von Hand, im Wiki falsch | `_WebView2_JsonUnquote` |
+| Fremde Seite auslesen, ohne dass sie mitwirkt | — | — | `_WebView2_InjectValuePoller` (Wave 2) | unverändert |
+
+### Priorisierte Lücken
+
+| Prio | Lücke | Status |
+|---|---|---|
+| P1 | Seiten-Interaktion (warten, lesen, schreiben, klicken) und Dekoder für Script-Ergebnisse | **Wave 3 — dieser Meilenstein** |
+| P1 | Console-Rauschen: Trace-Zeilen je `_WebView2_ExecuteScript`-Aufruf | **Wave 3** |
+| P1 | Die AutoIt-Seite hat keine ausführbaren Tests, nur eine Syntaxprüfung | **Wave 3 — Grundstein** (Runner + Selbsttests) |
+| P2 | Script-Dialoge (`alert` / `confirm` / `prompt` blockieren die Seite) | **Wave 4 — erste Funktion in diesem Branch** |
+| P2 | `NewWindowRequested` (`target="_blank"`), Abbruch in `NavigationStarting` | offen |
+| P2 | Globale Singletons: ein verspätetes Ergebnis nach einem Timeout kann beim rohen `_WebView2_ExecuteScript` als Ergebnis des nächsten Aufrufs zurückkommen (gemessen). Die Funktionen der Seiten-Interaktion sind durch die Nummer im Ergebnis geschützt. Fix-Skizze: vor jedem Start einmal Nachrichten pumpen und eine bereits fertige Antwort verwerfen; das schließt nur die Lage „Antwort liegt schon bereit". Ein Script, das noch läuft, ist ohne Kennzeichnung nicht von dem des eigenen Aufrufs zu unterscheiden | dokumentiert in Funktions-Doku und `SECURITY.md`; Fix offen |
+| P2 | `$fCallback` von `_WebView2_ExecuteScriptAsync` wird nie aufgerufen (dokumentiert, nicht behoben) | offen |
+| P2 | Ursprungs-Bindung: Eingaben nur an ein Dokument mit erwarteter Adresse (heute Rezept in der Doku) | offen |
+| P3 | Downloads, `PrintToPdf`, Cookies und Profile | offen |
+
+## 3. Rollenbefragung
+
+Befragt wurde, bevor Code entstand. Ergebnis je Rolle:
+
+| Rolle | Befund | Umsetzung im Meilenstein |
+|---|---|---|
+| Produktleitung | Nach Wave 2 liest die UDF Werte aus fremden Seiten, kann aber nichts hineinschreiben (Restlücke 4 aus `wave-2-Autoit-WebView2-UDF.md`) | Schreib- und Klickfunktionen |
+| Fach-Analytik | Ablauf „warten → prüfen → lesen/schreiben → klicken". Fehlerzustände: nicht gefunden, Selector ungültig, Timeout, Script gescheitert, Element hat die Eigenschaft nicht | Ein Script je Aufruf, eine Fehlertabelle für alle Funktionen |
+| Architektur | `_WebView2_ExecuteScript` steckt in der Schirmdatei `WebView2_Native.au3`; ein Modul darüber, das Native einbindet, wäre ein Include-Kreis | Script-Ausführung als eigene Schicht (Abschnitt 4) |
+| UX und Handling | Ein Include genügt; gleiche Fehlercodes wie `WebView2_Script.au3`; ein Warten, das rund 14 Scripts pro Sekunde sendet (gemessen), darf die Console nicht fluten | Native bindet alles ein; Trace-Zeilen je Aufruf entfernt |
+| Security | Selector, Wert und Attributname sind halb-vertraut; alles, was aus der Seite kommt, ist unvertraut | Dynamischer Text nur als JSON-String-Literal; `SECURITY.md` |
+| Präsentation | README, Wiki, Beispiel und Nachweis müssen dasselbe zeigen | Selbstverifizierendes Beispiel mit `/proof` |
+| QA | Neue Tests müssen vor dem Fix fehlschlagen; Live-Nachweis mit echter WebView2-Runtime; Screenshot-Prüfung | `ACCEPTANCE_TESTS.md` |
+
+## 4. Schichtenplan
+
+```
+WebView2_Json.au3          JSON-String-Literale: Escape, Quote, Unquote   (keine Abhängigkeit)
+WebView2_COM.au3           COM-Helfer und Konstanten
+WebView2_Callbacks.au3     Handler und Warteschleifen
+WebView2_Execute.au3       Script ausführen (aus Native herausgelöst)     → COM, Callbacks
+WebView2_Capture.au3       Screenshot
+WebView2_Runtime.au3       Runtime-Erkennung
+WebView2_Script.au3        Script in jedes Dokument injizieren
+WebView2_DomScripts.au3    Script-Templates und Zuordnung der Ergebnisse  → Json
+WebView2_Dom.au3           Seiten-Interaktion                            → Execute, DomScripts
+WebView2_Dialog.au3        Skript-Dialoge beantworten                   → Callbacks, COM
+WebView2_Native.au3        Schirm: bindet alle Module ein
+```
+
+Der Pfeil zeigt, wen ein Modul einbindet. Der Graph ist azyklisch. Neue Module werden
+unterhalb von `WebView2_Native.au3` angesiedelt und dort eingebunden; `WebView2_Native.au3`
+und `WebView2_Callbacks.au3` sind historisch gewachsen und größer als 500 Zeilen — neuen
+Code nehmen sie nicht mehr auf, nur Umzüge heraus.
+
+## 5. Nicht-Ziele
+
+- Kein vollständiger JSON-Parser (dafür `Json.au3`); `_WebView2_JsonUnquote` dekodiert nur String-Literale.
+- Keine eigene Selector-Engine — `document.querySelector` entscheidet, was gültig ist.
+- Keine Eingabe-Simulation über Tastatur oder Maus: kein „Tippen", kein Scrollen, keine Sichtbarkeits- oder Aktivierbarkeitsprüfung.
+- Keine `contenteditable`-Elemente, kein Schreiben in Kinder-Frames, kein Shadow DOM.
+- Keine Vertrauensstufe für Klicks: `click()` erzeugt ein unvertrautes Ereignis.
+- Keine Ursprungs-Bindung von Eingaben an eine Adresse; die Doku nennt das Rezept (siehe Lücken P2).
+
+## 6. Meilensteine
+
+| Meilenstein | Inhalt | Stand |
+|---|---|---|
+| Wave 2 | Script-Injection, Value-Poller | abgeschlossen |
+| Wave 3 | Seiten-Interaktion, JSON-Dekoder, Schicht für Script-Ausführung, Grundstein AutoIt-Selbsttests | dieser Branch |
+| Wave 4 | Script-Dialoge (fertig in diesem Branch), `NewWindowRequested`, `NavigationStarting` | teilweise |
+| Release | Tag v2.1.0 | Entscheidung des Maintainers; kein automatisches Publish |
+
+## 7. Kritik und Entscheidungen
+
+Vor dem Code standen zwei Kritikrunden am Entwurf von Spezifikation und Rahmenplan:
+
+- **Erste Runde — Spezifikationskritik ohne Vorwissen, vor der Messkampagne.** Urteil:
+  weitermachen mit Änderungen, 25 Befunde, davon drei Blocker. Ihr Wortlaut wurde nicht
+  im Repository abgespeichert. Erhalten sind die Entscheidungen, die aus der Auswertung
+  in die Spezifikation eingegangen sind. Die Tabelle nennt deshalb zu jeder Entscheidung
+  den Anlass, aber keine Nummer eines Befunds: diese Zuordnung ist nicht mehr belegbar.
+- **Zweite Runde — Logik-Kritik am Entwurf durch einen unabhängigen Reviewer**, der
+  seine Feststellungen selbst nachmaß: AutoIt 3.3.16.1 (x64), WebView2-Runtime, Node,
+  Fuzzing des Dekoders gegen `JSON.parse`, echtes React 18.3.1. Urteil: „With these
+  fixes the design is implementable." 20 Befunde: 1 Blocker, 8 Major, 7 Minor, 4 Nits.
+  Die Entscheidungen 15 bis 24 sind daraus entstanden; jede ist im Sandkasten gegen die
+  echte Runtime nachgemessen (x64 und x86: je 99 von 99 Prüfungen bestanden).
+
+Die Module wurden vor jeder Zeile im Repository in einer Sandbox gegen die echte Runtime
+gemessen (x64 und x86: je 99 von 99 Prüfungen bestanden, Console still). Der Nachweis im
+Repository (`Examples/Example_PageInteraction.au3 /proof`) bestand am 2026-12-08 mit x64
+und x86 je 121 `PASS`-Zeilen ohne Fehlschlag; die Entscheidungen 25 und 26 stammen aus
+seinem ersten Lauf, der sechs Prüfungen fehlschlagen ließ. Die Messwerte
+stehen in Abschnitt 8 der `SPEC_WALL.md`.
+
+| Nr | Entscheidung | Anlass | Verworfener Weg |
+|---|---|---|---|
+| 1 | Ein Script je Aufruf, das Element sucht und die Aktion ausführt | Entwurfsprüfung: zwei Round-Trips, das Element kann dazwischen verschwinden | Zwei-Schritt-Protokoll |
+| 2 | Ergebnis als Feld `["<Nummer>",<Ergebnis>]` | Messung: WebView2 sortiert die Schlüssel eines Objekts alphabetisch, die Nummer als Schlüssel stand nicht vorn | Objekt mit Nummer als Schlüssel |
+| 3 | Fehler nur über `SetError` zurückgeben; ein statischer Test wacht darüber | Sandbox: 16 Prüfungen schlugen mit `@error = 0` fehl, weil `Return _WV2DOM_Classify(…)` die Makros zurücksetzt | Aufruf direkt zurückgeben |
+| 4 | `_WebView2_GetElementText` liefert `innerText`, für ein Element, das nichts anzeigt, `textContent` | Entwurfsprüfung: `textContent` enthält Skript-Text und Verstecktes und nicht das, was der Nutzer sieht. Erster Lauf des Nachweises: drei Prüfungen lasen ein leeres Ergebnis, weil der Browser `innerText` in einem eingeklappten Abschnitt leer liefert (siehe 26) | `textContent` |
+| 5 | `_WebView2_GetElementProperty` als achte Funktion | Entwurfsprüfung: `checked` und `selectedIndex` sind Eigenschaften, keine Attribute | Ohne bleiben nur rohe Scripts |
+| 6 | Klick auf ein deaktiviertes Element meldet 5/4 | Entwurfsprüfung: `True` hätte verschwiegen, dass nichts passiert ist | `True` |
+| 7 | Setzen lehnt ab: Datei-Eingabe, Checkbox, Radio, `select` ohne passende Option (5/5 bis 5/7) | Entwurfsprüfung: still etwas anderes tun als das Verlangte wäre eine Falle | Auf `click()` umleiten |
+| 8 | Wert ist Text oder Zahl, kein Bool | Messung: AutoIt macht aus `True` den Text `True` | Bool annehmen |
+| 9 | Timeout streng prüfen (`IsNumber`, sonst 1/3) | Maßstab `WebView2_Script.au3`: eine Zahl in Textform lehnt die UDF dort ebenfalls ab | Text-Zahl umwandeln |
+| 10 | Mindestens 50 ms je Prüfung im Warten | Messung: die letzte Prüfung bekam 2 ms Rest und druckte eine Timeout-Zeile | Rest-Budget unverändert |
+| 11 | Keine Ursprungs-Bindung als API | Entwurfsprüfung: kein Referenzprodukt hat sie; das Risiko gehört in die Doku, die Funktion in das Backlog | Parameter mit erwarteter Adresse |
+| 12 | `WebView2_Dom.au3` und `WebView2_DomScripts.au3` statt einer Datei | Governance: die eine Datei hatte 512 Zeilen | Eine Datei |
+| 13 | Der Schutz vor verspäteten Antworten steckt in einem eigenen internen Helfer; `_WebView2_ExecuteScript` bleibt unverändert | Entwurfsprüfung: S-X-1 verspricht identisches Verhalten | Matching in `_WebView2_ExecuteScript` einbauen |
+| 14 | `$fCallback` von `_WebView2_ExecuteScriptAsync` wird ehrlich dokumentiert, nicht eingebaut | Befund beim Lesen des Codes: der Parameter wird nie aufgerufen; die Funktion liegt außerhalb des Meilensteins | Feature einbauen |
+| 15 | `\uXXXX` wird mit `Dec($sHex, 1)` dekodiert; die vier Ziffern werden einzeln geprüft, nur ASCII-Hexadezimalziffern zählen, und der Fehler nennt die Position des ersten falschen Zeichens | Kritik, zweite Runde (Blocker): `Dec("0x41")` ergibt 0 in AutoIt, jede Fluchtfolge wäre zu NUL geworden (543 von 543 Fuzz-Vektoren falsch). Die Position zeigte auf den Backslash; `StringIsXDigit` nimmt Vollbreite-Ziffern an | `Dec("0x" & $sHex)`, die ganze Folge auf einmal prüfen |
+| 16 | Das Warten gibt nach einer verlorenen Prüfung nicht auf. Es prüft weiter, bis das Budget aufgebraucht ist; eine Prüfung bekommt höchstens 5000 ms, nie mehr, als das Warten noch hat, und nie weniger als 50 ms | Kritik, zweite Runde: auf einer 6 s blockierten Seite endete das Warten mit 2/2 nach 5011 ms trotz 15 s Budget. Mit der neuen Regel gemessen: 7 s blockiert, Budget 20 s, `True` nach 6,9 s | Eine verlorene Prüfung als Fehler werten |
+| 17 | Der Schutz vor verspäteten Antworten gilt für die Seiten-Interaktion. Beim rohen `_WebView2_ExecuteScript` bleibt die Gefahr und wird gemessen dokumentiert (S-X-8). Die Zeile über eine verworfene Antwort nennt keinen Inhalt | Kritik, zweite Runde: Ein Aufruf bekam die Antwort eines früheren als Erfolg; ein Auszug von 100 Zeichen Seitentext stand ungeprüft auf der Console | Rohe Scripts ebenfalls kennzeichnen (ändert den Geltungsbereich von Script-Variablen) |
+| 18 | Jeder Text, der die Seite verlässt, läuft durch `w()` und ersetzt ein einzelnes Surrogat durch U+FFFD | Kritik, zweite Runde, mit instrumentiertem Callback nachgemessen: Ein Ergebnis mit einzelnem Surrogat kommt nie an, die Runtime reicht es erst beim Schließen des Controllers weiter. Nachgebaut: Der rohe Aufruf läuft bis zum Timeout (Fehler 4) | Auf der Host-Seite wiederherstellen (die Runtime liefert nichts) |
+| 19 | `_WebView2_JsonEscape` kodiert NUL als `\u0000` | Messung: Ein Script mit rohem NUL endet für die Seite am NUL (`1+1` NUL `+1` ergibt 2) | NUL als Eingabe ablehnen |
+| 20 | `True` beim Setzen heißt: Das Element hält den Wert Zeichen für Zeichen. Sonst 5/8 ohne Ereignis; das Element hält dann den veränderten Wert | Kritik, zweite Runde: Das Script meldete `true`, obwohl der Browser den Wert geändert hatte (Zeilenumbruch, Zahlen-Feld) | `true` unabhängig vom Element; den Wert stillschweigend zurücksetzen |
+| 21 | Setzen auf ein deaktiviertes Element meldet 5/4, wie der Klick | Kritik, zweite Runde: Deaktivierte Elemente nahmen den Wert an | Setzen erlauben |
+| 22 | Die Zeiger-Prüfung lehnt Felder mit weniger als drei Elementen und mehrdimensionale Felder ab (1/1) | Kritik, zweite Runde: Ein Feld mit zwei Elementen brach mit einem fatalen AutoIt-Fehler ab | Feld ohne Längenprüfung |
+| 23 | Grenzen werden benannt, nicht still geduldet: Warte-Abstand von rund 70 ms; `0` heißt eine Prüfung von höchstens 5 s; Zahlen können in Exponentenschreibweise übergeben werden; nur `input` und `change`, keine Tasten- oder `blur`-Ereignisse; rohe Steuerzeichen im String-Literal akzeptiert der Dekoder (über WebView2 unerreichbar) | Kritik, zweite Runde: Zeitverhalten, Zahlenform, Ereignisse, Milde des Dekoders | Obere Grenze für Timeouts; `InputEvent` mit `composed` |
+| 24 | Der Framework-Test heißt „framework-artiger Tracker" und führt die naive Zuweisung als Gegenprobe mit; echtes React nennt die Doku als Messung der Kritikrunde | Kritik, zweite Runde: Mit echtem React 18.3.1 feuert `onChange` über den Prototyp-Setter einmal, bei naiver Zuweisung gar nicht | „React-kompatibel" ohne Gegenprobe |
+| 25 | Die Spezifikation (S-V-6) begründet den Prototyp-Setter richtig: Ein eigener Setter auf der Instanz wird übergangen, nicht benachrichtigt. Das ist Absicht — das Framework sieht am `input`-Ereignis einen geänderten Wert | Erster Lauf des Nachweises: Die Gegenprobe (naive Zuweisung) meldete „none", und die Spezifikation behauptete das Gegenteil. Ursache war die Demo-Seite, die ihre Anzeige nur bei Ereignissen auffrischte; die Messung der Kritikrunde und der nachgebaute Tracker zeigen beide in dieselbe Richtung | Spezifikation stehen lassen; Erwartung des Nachweises senken |
+| 26 | `_WebView2_GetElementText` liest ein Element, das nichts anzeigt, als `textContent`; entscheidend ist `checkVisibility()` (S-V-14) | Erster Lauf des Nachweises: Label, `<output>` und Rohtexte im geschlossenen `<details>` kamen leer zurück. Messung: `innerText` ist dort für jedes Element leer, für ein verstecktes Element draußen gleich `textContent`; `checkVisibility()` unterscheidet beide von einem dargestellten Element | Erwartung senken; immer `textContent` |
+
+### Wave 4: Entscheidungen zu den Skript-Dialogen
+
+| Nr | Entscheidung | Anlass | Verworfener Weg |
+|---|---|---|---|
+| 27 | Nur eine Funktion, `_WebView2_SetScriptDialogCallback`, mit drei Richtlinien: `False` (Vorgabe, verwerfen), `True` (annehmen), Funktionsname (je Dialog entscheiden) | Benchmark: Playwright und Puppeteer verwerfen Dialoge ohne Handler; IE.au3 hatte keine Antwortmöglichkeit. Ein Modus-Schalter und ein separater Rückruf wären zwei Funktionen für denselben Entschluss | Zwei Funktionen (`SetMode` plus `SetHandler`), numerische Modi |
+| 28 | Die Funktion schaltet die Standard-Dialoge der Runtime ab und registriert das Ereignis erst bei ihrem Aufruf | SDK-Doku: `ScriptDialogOpening` feuert nur, wenn `AreDefaultScriptDialogsEnabled` `FALSE` ist. Bis zum Aufruf bleibt das Verhalten der UDF unverändert; ein stilles Abschalten beim Erzeugen wäre eine Überraschung | Dialoge beim `_WebView2_Create` immer abschalten |
+| 29 | Der Rückruf bekommt vier Texte und entscheidet synchron; er darf keine WebView2-Funktion aufrufen | Der Empfänger läuft im Fenster-Nachrichtenkreis, während die Seite auf die Antwort wartet. Ein verschachtelter Script-Aufruf würde den gemeinsamen Antwort-Empfänger derselben UDF benutzen. Bei Playwright ist der Handler ebenfalls synchron | Deferral und asynchrone Entscheidung; ein Objekt statt vier Texte |
+| 30 | Ein nicht definierter Funktionsname wird vor jeder Änderung abgelehnt (1/2); eine fehlgeschlagene Rückruf-Ausführung verwirft den Dialog und meldet eine Zeile ohne Inhalt | S-DLG-7, S-DLG-10: eine halb gesetzte Richtlinie wäre schwer zu erkennen; ein Seiteninhalt auf der Console wäre ein Leck | Erst umstellen, dann prüfen; Fehler des Rückrufs annehmen |
+
+### Rollenbefragung Wave 4
+
+| Rolle | Befund | Umsetzung |
+|---|---|---|
+| Produktleitung | Dialoge sind der letzte harte Blocker des 15-Minuten-Tests: jedes `confirm` vor dem Absenden hängt die Automatisierung | Eine Zeile beantwortet sie, ein Rückruf entscheidet |
+| Architektur | Der Empfänger darf nicht in `WebView2_Native.au3` oder `WebView2_Callbacks.au3` wachsen (S-X-6); Ereignis und Einstellung sind zwei Schnittstellen | Eigenes Modul `WebView2_Dialog.au3`, eingebunden vom Schirm |
+| UX und Handling | Drei Richtlinien genügen; die Vorgabe muss dem Benchmark entsprechen (verwerfen) | `False` als Vorgabe, `True`, Funktionsname |
+| Security | Dialogtexte sind Seiteninhalt; Annehmen von `beforeunload` ist eine Entscheidung des Aufrufers | Keine Console-Ausgabe, `SECURITY.md`-Abschnitt |
+| QA | Der Vertrag ist ohne Browser prüfbar (Entscheidungsregeln); die Verdrahtung braucht die echte Runtime | `DialogSelfTest.au3` plus Live-Nachweis mit Screenshot |

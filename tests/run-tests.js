@@ -5,7 +5,10 @@
  *   1. public-safety scan  (secrets / PII / local paths / binary artifacts)
  *   2. AutoIt static analysis (block structure, includes, script-escaping rules)
  *   3. JavaScript + bridge tests
- *   4. Extension CSP tests
+ *   4. Script injection tests
+ *   5. Page interaction tests
+ *   6. Extension CSP tests
+ *   7. UDF surface / docs alignment
  *
  * Everything runs locally - no network access, no external services.
  *
@@ -141,6 +144,11 @@ function main() {
 
     section('Script injection tests');
     if (!runNodeScript('tests/lib/script-injection-tests.js')) failed++;
+
+    section('Page interaction tests');
+    if (!runNodeScript('tests/lib/page-interaction-tests.js')) failed++;
+    if (!runNodeScript('tests/lib/page-rules-tests.js')) failed++;
+    if (!runNodeScript('tests/lib/page-text-tests.js')) failed++;
 
     section('Extension CSP tests');
     if (!runNodeScript('tests/lib/extension-csp-tests.js')) failed++;

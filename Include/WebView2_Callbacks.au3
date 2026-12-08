@@ -242,7 +242,6 @@ Func _WV2CB_CreateExecuteScriptHandler($hNotifyWnd = 0)
     ; The Helper DLL's script handler doesn't properly signal completion,
     ; causing timeouts. The AutoIt callback sets $__g_bWV2_ScriptComplete
     ; directly and works reliably.
-    ConsoleWrite("[WebView2] Using AutoIt callback for ExecuteScript" & @CRLF)
     Return _WV2CB_CreateExecuteScriptHandler_AutoIt()
 
     #cs --- Original code (Helper DLL has issues with script callbacks) ---
@@ -388,11 +387,6 @@ Func _WV2CB_WaitForScript($iTimeout = 5000)
     Local $hTimer = TimerInit()
     Local $tMSG = DllStructCreate("hwnd hWnd;uint message;wparam wParam;lparam lParam;dword time;int pt[2]")
 
-    ; Check if already complete (fast callback)
-    If $__g_bWV2_ScriptComplete Then
-        ConsoleWrite("[WebView2] Script already completed before wait" & @CRLF)
-    EndIf
-
     While Not $__g_bWV2_ScriptComplete
         ; Pump Windows messages
         While _WV2CB_PeekMessage($tMSG, 0, 0, 0, 1)
@@ -412,7 +406,6 @@ Func _WV2CB_WaitForScript($iTimeout = 5000)
             If Not @error And $aPollResult[0] <> "" Then
                 $__g_sWV2_PendingScriptResult = $aPollResult[0]
                 $__g_bWV2_ScriptComplete = True
-                ConsoleWrite("[WebView2] Script result from polling: " & StringLeft($aPollResult[0], 50) & @CRLF)
                 ExitLoop
             EndIf
         EndIf
@@ -433,7 +426,6 @@ Func _WV2CB_WaitForScript($iTimeout = 5000)
         EndIf
     EndIf
 
-    ConsoleWrite("[WebView2] Script result: " & StringLeft($__g_sWV2_PendingScriptResult, 100) & @CRLF)
     Return $__g_sWV2_PendingScriptResult
 EndFunc
 
@@ -671,10 +663,8 @@ Func __WV2CB_ControllerCompleted_Invoke($pSelf, $hResult, $pController)
 EndFunc
 
 Func __WV2CB_ExecuteScriptCompleted_Invoke($pSelf, $hResult, $pResultJson)
-    ConsoleWrite("[WebView2] ExecuteScript callback invoked! hResult=" & $hResult & " pResult=" & $pResultJson & @CRLF)
     If $hResult = $WV2_S_OK Then
         $__g_sWV2_PendingScriptResult = _WV2COM_PtrToWStr($pResultJson)
-        ConsoleWrite("[WebView2] Script result received: " & StringLeft($__g_sWV2_PendingScriptResult, 100) & @CRLF)
     Else
         $__g_sWV2_PendingScriptResult = ""
         ConsoleWrite("[WebView2] Script execution failed with code: " & $hResult & @CRLF)
@@ -762,7 +752,6 @@ Func _WV2CB_CreateExecuteScriptHandler_AutoIt()
     If IsDllStruct($__g_tWV2_ExecuteScriptHandler) Then
         Local $pExisting = DllStructGetPtr($__g_tWV2_ExecuteScriptHandler)
         If $pExisting <> 0 Then
-            ConsoleWrite("[WebView2] Reusing existing ExecuteScript handler: " & $pExisting & @CRLF)
             Return $pExisting
         EndIf
     EndIf
@@ -787,7 +776,6 @@ Func _WV2CB_CreateExecuteScriptHandler_AutoIt()
     $__g_tWV2_ExecuteScriptHandler = DllStructCreate("ptr")
     DllStructSetData($__g_tWV2_ExecuteScriptHandler, 1, DllStructGetPtr($__g_tWV2_VT_ExecuteScriptHandler))
 
-    ConsoleWrite("[WebView2] Created ExecuteScript handler at: " & DllStructGetPtr($__g_tWV2_ExecuteScriptHandler) & @CRLF)
     Return DllStructGetPtr($__g_tWV2_ExecuteScriptHandler)
 EndFunc
 

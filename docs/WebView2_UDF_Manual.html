@@ -376,6 +376,8 @@
                 <a href="#core-functions" class="nav-link">Kernfunktionen</a>
                 <a href="#navigation" class="nav-link">Navigation</a>
                 <a href="#scripting" class="nav-link">Scripting</a>
+                <a href="#page-interaction" class="nav-link">Seiten-Interaktion</a>
+                <a href="#script-dialogs" class="nav-link">Skript-Dialoge</a>
                 <a href="#callbacks" class="nav-link">Callbacks</a>
             </div>
 
@@ -678,9 +680,19 @@ _WebView2_NavigateToString($aWebView, $sHTML)</code></pre>
                         verwenden Sie _WebView2_ExecuteScriptAsync().</p>
                     </div>
 
-                    <pre><code>; Wert aus JavaScript abrufen
+                    <pre><code>; Text aus JavaScript kommt als JSON-Zeichenkette mit Anführungszeichen
 Local $sResult = _WebView2_ExecuteScript($aWebView, "document.title")
+If Not @error Then $sResult = _WebView2_JsonUnquote($sResult)
 ConsoleWrite("Titel: " & $sResult & @CRLF)</code></pre>
+
+                    <div class="info-box note">
+                        <h5>Verspätete Antwort</h5>
+                        <p>Ein Script, das länger läuft als $iTimeout, läuft weiter. Sein Ergebnis
+                        kommt beim nächsten Aufruf an und gilt dort als dessen Ergebnis, wenn es
+                        vor der eigenen Antwort eintrifft. Scripte kurz halten oder die Funktionen
+                        unter „Seiten-Interaktion“ benutzen: Sie erkennen eine verspätete Antwort
+                        und verwerfen sie.</p>
+                    </div>
                 </div>
 
                 <div class="function-card">
@@ -689,12 +701,145 @@ ConsoleWrite("Titel: " & $sResult & @CRLF)</code></pre>
 
                     <pre><code>; UI aktualisieren ohne zu blockieren
 _WebView2_ExecuteScriptAsync($aWebView, "updateStatus('Verarbeitung läuft...')")</code></pre>
+
+                    <p class="description">Die Funktion ruft keinen Callback auf. Ein Ergebnis lesen Sie mit _WebView2_ExecuteScript().</p>
                 </div>
 
                 <div class="function-card">
                     <h4>_WebView2_PostMessage($aWebView, $sMessage)</h4>
                     <p class="description">Sendet eine Nachricht an das JavaScript (empfangbar via chrome.webview.addEventListener).</p>
                 </div>
+
+                <div class="function-card">
+                    <h4>_WebView2_JsonQuote($sValue)</h4>
+                    <p class="description">Macht aus AutoIt-Text eine JavaScript-Zeichenkette — für Werte, die in ein Script eingebaut werden. Kümmert sich um Backslash, Anführungszeichen, Steuerzeichen und die Zeilentrenner U+2028/U+2029.</p>
+
+                    <pre><code>_WebView2_ExecuteScript($aWebView, "showMessage(" &amp; _WebView2_JsonQuote($sUser) &amp; ")")</code></pre>
+                </div>
+
+                <div class="function-card">
+                    <h4>_WebView2_JsonEscape($sValue)</h4>
+                    <p class="description">Wie _WebView2_JsonQuote(), aber ohne die umschließenden Anführungszeichen.</p>
+                </div>
+
+                <div class="function-card">
+                    <h4>_WebView2_JsonUnquote($sJson)</h4>
+                    <p class="description">Dekodiert eine JSON-Zeichenkette — das Text-Ergebnis von _WebView2_ExecuteScript(). Bei einem Fehler steht in @extended die Position des ersten Defekts.</p>
+                </div>
+            </section>
+
+            <!-- Page Interaction -->
+            <section id="page-interaction">
+                <h2>Seiten-Interaktion</h2>
+                <p>Acht Funktionen warten auf ein Element, lesen es, füllen es aus und klicken es an.
+                Die Seite braucht dafür kein eigenes Script und weiß nichts von AutoIt. Jeder Aufruf
+                schickt ein kurzes Script an die Seite; ein Wert wird als JSON-Zeichenkette übergeben,
+                nie als Teil des Script-Codes.</p>
+
+                <pre><code>; Auf das Formular warten, ausfüllen, absenden
+_WebView2_WaitForElement($aWebView, "#name", 10000)
+_WebView2_SetElementValue($aWebView, "#name", 'O"Brien \ Admin')
+_WebView2_ClickElement($aWebView, "#send")
+
+; Lesen, was die Seite hält
+Local $sStatus = _WebView2_GetElementText($aWebView, "#status")</code></pre>
+
+                <div class="function-card">
+                    <h4>_WebView2_WaitForElement($aWebView, $sSelector [, $iTimeout = 30000])</h4>
+                    <p class="description">Wartet, bis ein Element mit diesem CSS-Selector existiert. Prüft sofort und dann alle 50 ms. Ein abgelehnter Selector beendet das Warten sofort.</p>
+                </div>
+
+                <div class="function-card">
+                    <h4>_WebView2_ElementExists($aWebView, $sSelector)</h4>
+                    <p class="description">Prüft einmal, ob es das Element gibt. Fehlt es, kommt False ohne Fehler; „Aufruf fehlgeschlagen“ steht allein in @error.</p>
+                </div>
+
+                <div class="function-card">
+                    <h4>_WebView2_GetElementText($aWebView, $sSelector)</h4>
+                    <p class="description">Liest den Text, wie er angezeigt wird. Ein Element, das nichts anzeigt (versteckt oder in einem eingeklappten Abschnitt), wird gelesen, wie er geschrieben ist: ohne Zeilenumbrüche.</p>
+                </div>
+
+                <div class="function-card">
+                    <h4>_WebView2_GetElementValue($aWebView, $sSelector)</h4>
+                    <p class="description">Liest den aktuellen Wert eines Formular-Elements. Eine Checkbox liefert den Wert, den sie absendet, nicht ob sie angekreuzt ist.</p>
+                </div>
+
+                <div class="function-card">
+                    <h4>_WebView2_GetElementAttribute($aWebView, $sSelector, $sName)</h4>
+                    <p class="description">Liest ein Attribut, wie es im Markup steht. Das ist nicht der aktuelle Zustand: checked, disabled und value ändern sich, ohne das Attribut zu ändern.</p>
+                </div>
+
+                <div class="function-card">
+                    <h4>_WebView2_GetElementProperty($aWebView, $sSelector, $sName)</h4>
+                    <p class="description">Liest den aktuellen Wert einer JavaScript-Eigenschaft, zum Beispiel "checked" (liefert den Text true oder false) oder "selectedIndex".</p>
+
+                    <pre><code>Local $sChecked = _WebView2_GetElementProperty($aWebView, "#ok", "checked")   ; "true" oder "false"</code></pre>
+                </div>
+
+                <div class="function-card">
+                    <h4>_WebView2_SetElementValue($aWebView, $sSelector, $sValue)</h4>
+                    <p class="description">Setzt den Wert eines Formular-Elements und löst die Ereignisse input und change aus, so wie Tippen es tut. Anführungszeichen, Backslash und Zeilenumbruch im Wert brauchen kein Escaping.</p>
+                </div>
+
+                <div class="function-card">
+                    <h4>_WebView2_ClickElement($aWebView, $sSelector)</h4>
+                    <p class="description">Klickt ein Element an. True heißt: der Klick wurde ausgelöst, nicht: die Seite hat reagiert.</p>
+                </div>
+
+                <div class="info-box note">
+                    <h5>Fehlercodes</h5>
+                    <p>Jeder Aufruf meldet @error und @extended: 1 ungültige Argumente, 2 die Seite hat den Selector abgelehnt, nicht geantwortet oder eine Ausnahme geworfen, 3 das Warten ist abgelaufen, 4 kein Element passt zum Selector, 5 das Element kann den Wert nicht geben oder nehmen (zum Beispiel deaktiviert, ein Datei-Feld oder ein Wert, den der Browser nicht so übernimmt).</p>
+                </div>
+
+                <div class="info-box warning">
+                    <h5>Grenzen</h5>
+                    <p>Ein gescripteter Klick ist nicht vertrauenswürdig (isTrusted = false); manche Seiten ignorieren ihn. Nur das oberste Dokument wird durchsucht: keine Frames, kein Shadow DOM. Text, der von einer Seite gelesen wird, ist nicht vertrauenswürdig — vor Execute(), Run() oder ShellExecute() prüfen.</p>
+                </div>
+
+                <p>Ein lauffähiges Beispiel mit eigenem Nachweis ist <code class="inline-code">Examples\Example_PageInteraction.au3</code>.</p>
+            </section>
+
+            <!-- Script Dialogs -->
+            <section id="script-dialogs">
+                <h2>Skript-Dialoge</h2>
+                <p>Eine Seite, die <code class="inline-code">alert()</code>, <code class="inline-code">confirm()</code>
+                oder <code class="inline-code">prompt()</code> aufruft, hält ihr eigenes Script an, bis der Dialog
+                beantwortet ist. Die Runtime zeigt standardmäßig ihren eigenen Dialog — in einer Automatisierung
+                klickt ihn niemand, und jeder Aufruf läuft in sein Zeitlimit. Eine Zeile beantwortet die Dialoge;
+                sie gehört nach <code class="inline-code">_WebView2_Create()</code> und <b>vor die erste Navigation</b>:</p>
+
+                <pre><code>; Jeden Dialog verwerfen: confirm() ergibt false, prompt() ergibt null
+_WebView2_SetScriptDialogCallback($aWebView)
+
+; Oder jeden Dialog annehmen:
+_WebView2_SetScriptDialogCallback($aWebView, True)
+
+; Oder je Dialog entscheiden:
+_WebView2_SetScriptDialogCallback($aWebView, "_OnDialog")
+
+Func _OnDialog($sKind, $sMessage, $sUri, $sDefaultText)
+    ; $sKind: "alert", "confirm", "prompt", "beforeunload" oder "unknown"
+    If $sKind = "prompt" Then Return "Ada"          ; annehmen, Antworttext setzen
+    If $sKind = "confirm" And $sMessage = "Place order?" Then Return True
+    Return False                                     ; verwerfen
+EndFunc</code></pre>
+
+                <div class="function-card">
+                    <h4>_WebView2_SetScriptDialogCallback($aWebView [, $vCallback = False])</h4>
+                    <p class="description">Beantwortet alert, confirm, prompt und beforeunload. False (Vorgabe) verwirft jeden Dialog wie Playwright und Puppeteer ohne Handler, True nimmt jeden an, ein Funktionsname entscheidet je Dialog. Die Funktion schaltet die Standard-Dialoge der Instanz ab und registriert das Ereignis einmal.</p>
+                </div>
+
+                <div class="info-box note">
+                    <h5>Fehlercodes</h5>
+                    <p>@error 1/@extended 1: kein gültiger WebView2-Zeiger. 1/2: Der Rückruf ist weder True/False noch der Name einer definierten Funktion. 2/1: Die Einstellung der Instanz ließ sich nicht ändern. 2/2: Das Ereignis ließ sich nicht registrieren.</p>
+                </div>
+
+                <div class="info-box warning">
+                    <h5>Reihenfolge und Rückruf</h5>
+                    <p>Die Runtime liest die Einstellung beim Erzeugen eines Dokuments: Eine Seite, die bereits geladen ist, behält ihre Dialoge; jede spätere Navigation ist abgedeckt. Der Rückruf läuft auf dem UI-Thread, während die Seite wartet — er darf keine WebView2-Funktion aufrufen, sondern nur entscheiden. Meldung, Adresse und Vorgabetext sind Seiteninhalt und nicht vertrauenswürdig. Annehmen von beforeunload lässt die Seite ohne Nachfrage verlassen; Verwerfen hält sie.</p>
+                </div>
+
+                <p>Ein lauffähiges Beispiel mit allen drei Richtlinien und eigenem Nachweis ist <code class="inline-code">Examples\Example_ScriptDialogs.au3</code>.</p>
             </section>
 
             <!-- Callbacks -->

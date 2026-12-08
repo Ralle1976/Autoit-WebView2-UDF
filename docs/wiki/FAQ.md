@@ -60,6 +60,18 @@ Local $sJSON = '{"name": "John", "age": 30}'
 _WebView2_ExecuteScript($aWebView, "setData(" & $sJSON & ")")
 ```
 
+### How do I fill a form field?
+
+Use the page interaction functions - they wait for, fill and click page elements by CSS selector, so the page needs no script of its own:
+
+```autoit
+_WebView2_WaitForElement($aWebView, "#name", 10000)
+_WebView2_SetElementValue($aWebView, "#name", 'O"Brien \ Admin')
+_WebView2_ClickElement($aWebView, "#send")
+```
+
+See [Page Interaction](API-Reference.md#page-interaction-webview2_domau3) in the API reference.
+
 ### How do I get data from JavaScript to AutoIt?
 
 Use the polling pattern:
@@ -86,7 +98,8 @@ If TimerDiff($iLastPoll) > 100 Then
     $iLastPoll = TimerInit()
     Local $sResult = _WebView2_ExecuteScript($aWebView, "getPendingAction()")
     If $sResult <> "null" Then
-        ; Process $sResult
+        Local $sJson = _WebView2_JsonUnquote($sResult)
+        ; Process $sJson
     EndIf
 EndIf
 ```

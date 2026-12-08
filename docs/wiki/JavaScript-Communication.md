@@ -65,22 +65,35 @@ _WebView2_ExecuteScript($aWebView, "loadUsers(" & $sData & ")")
 
 ### Escaping Strings
 
-When passing strings that may contain special characters:
+Never concatenate a string of your own into a script. `_WebView2_JsonQuote()` turns
+AutoIt text into a JavaScript string and takes care of backslashes, quotes, control
+characters and the line separators U+2028/U+2029:
 
 ```autoit
-Func _JSEscape($sString)
-    $sString = StringReplace($sString, '\', '\\')
-    $sString = StringReplace($sString, '"', '\"')
-    $sString = StringReplace($sString, @CR, '\r')
-    $sString = StringReplace($sString, @LF, '\n')
-    $sString = StringReplace($sString, @TAB, '\t')
-    Return $sString
-EndFunc
-
 ; Usage
 Local $sUserInput = 'Line 1' & @CRLF & 'Line 2 with "quotes"'
-_WebView2_ExecuteScript($aWebView, 'setText("' & _JSEscape($sUserInput) & '")')
+_WebView2_ExecuteScript($aWebView, 'setText(' & _WebView2_JsonQuote($sUserInput) & ')')
 ```
+
+A hand-made escape made of a few `StringReplace` calls misses the NUL character, the
+other control characters and the two line separators that end a JavaScript string
+literal — each of them breaks the script or lets text become code (see
+[SECURITY.md](../../SECURITY.md)).
+
+### Reading a Text Result
+
+A text result comes back as a JSON string literal, quotes included. Decode it with
+`_WebView2_JsonUnquote()` instead of trimming the quotes by hand:
+
+```autoit
+Local $sTitle = _WebView2_ExecuteScript($aWebView, "document.title")
+If Not @error Then $sTitle = _WebView2_JsonUnquote($sTitle)
+```
+
+**A late answer.** `_WebView2_ExecuteScript()` returns empty and sets `@error = 4` when a
+script takes longer than its timeout, but the script keeps running. Its result arrives at
+the next call, which returns it as its own result when it gets there first. Keep scripts
+short; the page interaction functions label their scripts and drop such an answer.
 
 ---
 
@@ -201,10 +214,36 @@ that does not exist is reported as `null` instead of failing the whole tick.
   limit what the injected script is allowed to do.
 - Values read from a page are **untrusted** input — see [SECURITY.md](../../SECURITY.md).
 - `_WebView2_ExecuteScript()` still needs the page to cooperate; use the poller
-  when it does not.
+  when it does not. To read single elements when you need them, use the page
+  interaction functions (next section): they need no cooperation either.
 
 A runnable demo is in
 [Examples/Example_ScriptInjection.au3](https://github.com/Ralle1976/Autoit-WebView2-UDF/blob/main/Examples/Example_ScriptInjection.au3).
+
+### On Demand: Page Elements
+
+To read one element when you need it — not on a timer — the page interaction functions of
+`WebView2_Dom.au3` run one short script and report the answer with an error code. They
+fill and click as well:
+
+```autoit
+; Wait for the form, fill it, send it
+_WebView2_WaitForElement($aWebView, "#username", 10000)
+_WebView2_SetElementValue($aWebView, "#username", 'O"Brien \ Admin')
+_WebView2_SetElementValue($aWebView, "#country", "DE")
+_WebView2_ClickElement($aWebView, "#newsletter")       ; tick a checkbox: click it
+
+; Read what the page holds
+Local $sEmail = _WebView2_GetElementValue($aWebView, "#email")
+Local $sStatus = _WebView2_GetElementText($aWebView, "#status")
+Local $bTicked = (_WebView2_GetElementProperty($aWebView, "#newsletter", "checked") = "true")
+```
+
+`_WebView2_SetElementValue()` fires `input` and `change`, the events a page listens for
+when a user types, so form frameworks take notice. A missing element ends with `@error = 4`,
+one that refuses the value with `@error = 5`. The codes are listed in the
+[API Reference](API-Reference.md#page-interaction-webview2_domau3); a runnable demo is
+[Examples/Example_PageInteraction.au3](../../Examples/Example_PageInteraction.au3).
 
 ### Alternative: ExecuteScript Polling (Request/Response)
 
@@ -252,10 +291,9 @@ Func _CheckPendingAction()
     ; Skip if no action pending
     If $sResult = "null" Or $sResult = "" Then Return
 
-    ; Parse JSON result (remove surrounding quotes if present)
-    $sResult = StringTrimLeft($sResult, 1)
-    $sResult = StringTrimRight($sResult, 1)
-    $sResult = StringReplace($sResult, '\"', '"')
+    ; The page returns a JSON text, so the result is a string literal: decode it
+    $sResult = _WebView2_JsonUnquote($sResult)
+    If @error Then Return
 
     ; Decode JSON (using simple parsing or JSON UDF)
     Local $oData = Json_Decode($sResult)
@@ -409,6 +447,10 @@ Func _CheckPendingAction()
     Local $sResult = _WebView2_ExecuteScript($g_aWebView, "getPendingAction()")
     If $sResult = "null" Or $sResult = "" Then Return
 
+    ; The page returns a JSON text, which arrives as a string literal: decode it
+    $sResult = _WebView2_JsonUnquote($sResult)
+    If @error Then Return
+
     ; Simple JSON parsing
     If StringInStr($sResult, '"action":"save"') Then
         ; Extract name and email
@@ -468,7 +510,10 @@ Func _CheckPendingAction()
 
     ; Validate result
     If $sResult = "null" Or $sResult = "" Then Return
-    If StringLeft($sResult, 1) <> '"' Then Return  ; Invalid format
+
+    ; Decode the string literal; a defect names its position in @extended
+    $sResult = _WebView2_JsonUnquote($sResult)
+    If @error Then Return
 
     ; Parse and handle...
 EndFunc
@@ -491,6 +536,21 @@ function onInputChange(value) {
 ```
 
 ---
+
+## Dialogs are not messages
+
+`alert()`, `confirm()` and `prompt()` are not a communication channel: they block the
+page's script until the dialog is answered, and `window.chrome.webview.postMessage` never
+fires while it waits. The runtime shows its own dialog by default, which an automation
+cannot click. Answer the dialogs from AutoIt instead — one line, installed after
+`_WebView2_Create()` and before the first navigation:
+
+```autoit
+_WebView2_SetScriptDialogCallback($aWebView)   ; dismiss: confirm() false, prompt() null
+```
+
+See [Script Dialogs](API-Reference.md#script-dialogs-webview2_dialogau3) for the accept
+policy and the per-dialog callback.
 
 ## See Also
 

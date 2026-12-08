@@ -17,6 +17,8 @@ This UDF enables embedding modern web content into AutoIt3 GUI applications usin
 - **Modern Framework Support**: React, Vue, Angular compatible
 - **JavaScript Integration**: Polling-based bidirectional communication
 - **Script Injection**: Inject JavaScript into every document via `_WebView2_AddScriptToExecuteOnDocumentCreated` — read values from pages that never call `postMessage`
+- **Page Interaction**: Wait for an element, read its text, value, attribute or property, fill form fields and click — eight functions (`_WebView2_WaitForElement`, `_WebView2_SetElementValue`, `_WebView2_ClickElement`, …) that quote what they pass to the page and report what the page answers
+- **Script Dialogs**: Answer `alert`, `confirm` and `prompt` without a human click — dismiss them (the default, as Playwright and Puppeteer do), accept them, or decide per dialog in an AutoIt function (`_WebView2_SetScriptDialogCallback`)
 - **Content Capture**: Screenshot of the rendered page via `_WebView2_CapturePreview` (PNG/JPEG)
 - **Developer Tools**: Chrome DevTools (F12) for debugging
 - **GPU Acceleration**: Hardware-accelerated rendering
@@ -134,13 +136,18 @@ See [INSTALL.md](INSTALL.md) for detailed instructions.
 
 ```
 WebView2-UDF/
-├── Include/                      ; Core UDF files
+├── Include/                      ; Core UDF files; including WebView2_Native.au3 includes all of them
 │   ├── WebView2_Native.au3       ; Native COM implementation
 │   ├── WebView2_Runtime.au3      ; Runtime detection/installation
 │   ├── WebView2_Callbacks.au3    ; COM callback handlers
+│   ├── WebView2_COM.au3          ; COM interface definitions
+│   ├── WebView2_Execute.au3      ; Script execution
+│   ├── WebView2_Json.au3         ; JSON string literals for script arguments and results
+│   ├── WebView2_Dom.au3          ; Page interaction: wait for, read, fill and click elements
+│   ├── WebView2_DomScripts.au3   ; The script templates WebView2_Dom.au3 sends to the page
+│   ├── WebView2_Dialog.au3       ; Answer JavaScript dialogs (alert, confirm, prompt)
 │   ├── WebView2_Capture.au3      ; PNG/JPEG capture of rendered content
-│   ├── WebView2_Script.au3       ; Script injection into every document
-│   └── WebView2_COM.au3          ; COM interface definitions
+│   └── WebView2_Script.au3       ; Script injection into every document
 │
 ├── src/                          ; C source of the helper DLL
 │   ├── WebView2Helper.c          ; COM handler implementation
@@ -189,24 +196,35 @@ WebView2-UDF/
 │       ├── Include/WV2_Animation.au3
 │       └── Examples/
 │
-├── tests/                        ; Offline test suite (Node.js)
-│   ├── run-tests.js              ; Entry point
-│   └── lib/
-│
 ├── scripts/                      ; Repository tooling
 │   ├── check_public_hygiene.py   ; Zero-leak scan for public releases
 │   ├── check_protocol.py         ; VTable/struct/DllCall check against WebView2 SDK
-│   ├── run_checks.py             ; Combined hygiene, protocol, JS and Au3Check runner
+│   ├── run_checks.py             ; Hygiene, protocol, JS syntax, Au3Check and self-tests
 │   └── webview2_sdk.py           ; WebView2.h parser for SDK nupkg
 │
-├── docs/                         ; Manual and wiki
+├── docs/                         ; Manual, wiki and the milestone documents
+│
+├── tests/                        ; Offline test suite (Node.js, no dependencies) and AutoIt self-tests
+│   ├── run-tests.js              ; Entry point
+│   ├── au3/                      ; Self-tests of the UDF internals (need AutoIt3.exe)
+│   └── lib/                      ; One file per test group
 │
 └── Examples/                     ; Basic examples
     ├── Example_NativeWebView2_Basic.au3
+    ├── Example_LiveSmoke.au3       ; Non-interactive proof of the installation
+    ├── Example_PageInteraction.au3 ; Wait for, read, fill and click page elements
+    ├── Example_ScriptDialogs.au3   ; Answer alert, confirm and prompt without a human
     ├── Example_CapturePreview.au3
     ├── Example_ScriptInjection.au3 ; Read values from a page that never calls postMessage
     ├── Example_WebMessage.au3
-    └── Example_RuntimeCheck.au3
+    ├── Example_RuntimeCheck.au3
+    └── includes/                 ; Support files of the examples
+        ├── PageInteraction_Page.au3        ; The demo page of the page interaction example
+        ├── PageInteraction_Proof.au3       ; Its checks: reading and writing
+        ├── PageInteraction_ProofEdges.au3  ; Its checks: refusals, late answers, a blocked page
+        ├── PageInteraction_ProofKit.au3    ; Counting and comparing
+        ├── ScriptDialogs_Page.au3          ; The demo page of the script dialog example
+        └── ScriptDialogs_Proof.au3         ; Its checks: policies, callback, dialog during a wait
 ```
 
 ## Quick Start
@@ -257,6 +275,16 @@ Rendered proof from an actual run (Runtime 158.0.4370.61):
 
 ![Live smoke proof](docs/assets/livesmoke-proof.png)
 
+The page interaction example proves the rest of the new surface on a live form. It fills
+a registration form, reads it back and runs 119 checks on one page — values, events,
+refused values, a late answer, a blocked page. It runs with the x86 and the x64
+interpreter and writes `report.txt` and `pageinteraction.png`; `Exit 0` only when every
+check passed:
+
+```bash
+AutoIt3_x64.exe Examples\Example_PageInteraction.au3 /proof C:\my-page-output
+```
+
 ## API Reference
 
 ### Runtime Detection (WebView2_Runtime.au3)
@@ -300,8 +328,39 @@ Rendered proof from an actual run (Runtime 158.0.4370.61):
 | `_WebView2_SetFocus()` | Move the keyboard focus to the WebView2 control (`programmatic`/`next`/`previous`) |
 | `_WebView2_SetBounds()` | Set control bounds |
 | `_WebView2_Close()` | Close WebView2 instance |
-| `_WebView2_JsonEscape()` | Escape text for a JS/JSON string literal |
-| `_WebView2_JsonQuote()` | Escape and quote text as a JS/JSON string literal |
+
+`_WebView2_ExecuteScript()` and `_WebView2_ExecuteScriptAsync()` are defined in
+`WebView2_Execute.au3`, which `WebView2_Native.au3` includes.
+
+### JSON String Literals (WebView2_Json.au3, included by WebView2_Native.au3)
+
+| Function | Description |
+|----------|-------------|
+| `_WebView2_JsonEscape()` | Escape text for a JS/JSON string literal, without the quotes |
+| `_WebView2_JsonQuote()` | Escape and quote text as a JS/JSON string literal — for script arguments |
+| `_WebView2_JsonUnquote()` | Decode a JSON string literal — for the text `_WebView2_ExecuteScript()` returns |
+
+### Page Interaction (WebView2_Dom.au3, included by WebView2_Native.au3)
+
+Every function takes the array from `_WebView2_Create()` and a CSS selector, and reports
+failures through `@error`/`@extended` (see [Working with page elements](#working-with-page-elements)).
+
+| Function | Description |
+|----------|-------------|
+| `_WebView2_WaitForElement()` | Wait until an element exists (checks every 50 ms, 30 s by default) |
+| `_WebView2_ElementExists()` | Check whether an element exists |
+| `_WebView2_GetElementText()` | Get the text of an element as displayed |
+| `_WebView2_GetElementValue()` | Get the current value of a form element |
+| `_WebView2_GetElementAttribute()` | Get an attribute as written in the markup |
+| `_WebView2_GetElementProperty()` | Get the current value of a JavaScript property, such as `checked` |
+| `_WebView2_SetElementValue()` | Set the value of a form element and fire `input` and `change` |
+| `_WebView2_ClickElement()` | Click an element |
+
+### Script Dialogs (WebView2_Dialog.au3, included by WebView2_Native.au3)
+
+| Function | Description |
+|----------|-------------|
+| `_WebView2_SetScriptDialogCallback()` | Answer `alert`, `confirm`, `prompt` and `beforeunload`: dismiss (default), accept, or decide per dialog in an AutoIt function |
 
 ### Content Capture (WebView2_Capture.au3, included by WebView2_Native.au3)
 
@@ -337,6 +396,19 @@ _WebView2_ExecuteScript($aWebView, "showMessage(" & _WebView2_JsonQuote($sUser) 
 `_WebView2_JsonQuote()` escapes backslashes, double quotes, control characters and the
 JavaScript line separators U+2028/U+2029. Using raw string concatenation instead allows
 script injection into the page (see [SECURITY.md](SECURITY.md)).
+
+A text result comes back as a JSON string literal, quotes included. `_WebView2_JsonUnquote()`
+turns it into AutoIt text; stripping the quotes by hand breaks as soon as the text holds
+an escaped quote or a line feed:
+
+```autoit
+Local $sTitle = _WebView2_ExecuteScript($aWebView, "document.title")
+If Not @error Then $sTitle = _WebView2_JsonUnquote($sTitle)
+```
+
+A script that is still running when `_WebView2_ExecuteScript()` gives up can deliver its
+answer to the next call. Keep scripts short, or use the page interaction functions below,
+which label their scripts and drop a late answer.
 
 ### From JavaScript to AutoIt
 
@@ -409,39 +481,144 @@ function getPendingAction() {
 ```autoit
 Func _CheckPendingAction()
     Local $sResult = _WebView2_ExecuteScript($aWebView, "getPendingAction()")
-    If $sResult <> "null" And $sResult <> "" Then
-        ; Parse or process $sResult
-    EndIf
+    If $sResult = "null" Or $sResult = "" Then Return
+
+    ; The page returns a JSON text, so the result is a string literal: decode it
+    $sResult = _WebView2_JsonUnquote($sResult)
+    If @error Then Return
+
+    ; Parse or process $sResult
 EndFunc
 ```
+
+### Working with page elements
+
+The eight functions of `WebView2_Dom.au3` take care of quoting, waiting and error codes
+for one element. The page needs no knowledge of AutoIt:
+
+```autoit
+#include "Include\WebView2_Native.au3"
+
+; Wait for the form (error 4: not there within 10 seconds), fill it, send it
+_WebView2_WaitForElement($aWebView, "#name", 10000)
+_WebView2_SetElementValue($aWebView, "#name", 'O"Brien \ Admin')
+_WebView2_ClickElement($aWebView, "#send")
+
+; Read what the page answers
+Local $sStatus = _WebView2_GetElementText($aWebView, "#status")
+```
+
+Each call sends one short script and keeps the AutoIt message loop running while it waits.
+A call ends with `@error`:
+
+| `@error` | `@extended` | Meaning |
+|----------|-------------|---------|
+| 1 | 1–5 | Invalid arguments: no WebView2, empty selector, … |
+| 2 | 1–4 | The page rejected the selector, did not answer, or threw |
+| 3 | 0 | `_WebView2_WaitForElement()`: the element did not appear in time |
+| 4 | 0 | No element matches the selector |
+| 5 | 1–8 | The element cannot give or take what was asked: no value, attribute not set, disabled, … |
+
+The current state is a property, not an attribute: `_WebView2_GetElementProperty($aWebView, "#ok", "checked")`
+returns the text `true` or `false`. Three limits are by design: a file input cannot be
+filled, a scripted click is untrusted (`isTrusted = false`) so some sites ignore it, and
+only the top-level document is searched — no frames, no shadow DOM.
+
+Text read from a page is untrusted input. Never use it in `Execute()`, `Run()`,
+`ShellExecute()` or `IniWrite()` without checking it, and put it into a script only with
+`_WebView2_JsonQuote()`. Before filling in a password, confirm that the page is the one
+you meant: a redirect can lead to another site that uses the same selector (see
+[SECURITY.md](SECURITY.md)).
+
+[Examples/Example_PageInteraction.au3](Examples/Example_PageInteraction.au3) fills a
+registration form and reads it back. Run it with `/proof <directory>` and it writes
+`report.txt` and `pageinteraction.png` instead of waiting for you.
+
+### Answering page dialogs
+
+A page that calls `confirm()` before it submits stops its own script until the dialog is
+answered. In an automation nobody clicks, so every call runs into its timeout. One line
+answers the dialogs — install it after `_WebView2_Create()` and **before the first
+navigation**:
+
+```autoit
+#include "Include\WebView2_Native.au3"
+
+$aWebView = _WebView2_Create($hGUI, 0, 0, 1000, 700)
+_WebView2_SetScriptDialogCallback($aWebView)                    ; dismiss every dialog
+; _WebView2_SetScriptDialogCallback($aWebView, True)            ; accept every dialog
+_WebView2_Navigate($aWebView, "https://example.com/order")
+```
+
+The default dismisses, as Playwright and Puppeteer do without a handler: `confirm()`
+returns `false`, `prompt()` returns `null`, the page runs on. `True` accepts everything;
+`prompt()` then returns its default text. To decide per dialog, name an AutoIt function:
+
+```autoit
+Func _OnDialog($sKind, $sMessage, $sUri, $sDefaultText)
+    ; $sKind is "alert", "confirm", "prompt", "beforeunload" or "unknown"
+    If $sKind = "prompt" Then Return "Ada"   ; accept, and answer the prompt with this text
+    If $sKind = "confirm" And $sMessage = "Place order?" Then Return True
+    Return False                             ; dismiss
+EndFunc
+```
+
+```autoit
+_WebView2_SetScriptDialogCallback($aWebView, "_OnDialog")
+```
+
+The callback runs on the UI thread while the page waits for its answer. It must not call a
+WebView2 function — decide and return. A dialog that opens while `_WebView2_WaitForElement()`
+pumps messages is answered too, so the wait ends with its normal timeout instead of a
+blocked page. The setting is read when a document is created: a page that is already
+loaded keeps its own dialogs, every later navigation is covered. Errors are `1/1` (no
+WebView2), `1/2` (the callback is neither `True`/`False` nor a defined function), `2/1`
+(settings did not change) and `2/2` (the event could not be registered).
+
+[Examples/Example_ScriptDialogs.au3](Examples/Example_ScriptDialogs.au3) shows all three
+policies on one page. `/proof <directory>` writes `report.txt` and
+`scriptdialogs.png`.
 
 ## Troubleshooting
 
 | Problem | Solution |
 |---------|----------|
 | Runtime not installed | Use `_WebView2Runtime_CheckAndPromptInstall()` |
+| Page hangs on `alert()` or `confirm()` | Install `_WebView2_SetScriptDialogCallback()` after `_WebView2_Create()` and before the first navigation; a page that is already loaded keeps its dialogs |
 | WebView2Loader.dll not found | Put the DLLs in the script directory or in a `bin/` or `Include/` folder (see [INSTALL.md](INSTALL.md)) |
 | Controller creation timeout | Ensure callback handles are global variables |
 | JavaScript messages not received | Use the WebMessage bridge: register the callback before navigating and keep polling `_WebView2_PollWebMessage()` (see [Examples/Example_WebMessage.au3](Examples/Example_WebMessage.au3)) |
 | Modern website doesn't render | Verify Runtime is installed and up-to-date |
+| `_WebView2_ExecuteScript()` returns a result that belongs to an earlier script | A script that ran out of time is still running; its answer arrives at the next call. Keep scripts short, or use the page interaction functions, which drop a late answer |
+| `@error = 5` from `_WebView2_SetElementValue()` | The element refused the value. `@extended`: 4 disabled, 5 file input, 6 checkbox or radio (click it instead), 7 no such option, 8 the browser changed the value (a line break in a single-line input, text in a number field) |
+| `_WebView2_GetElementText()` returns text without its line breaks | The element is not displayed (hidden, or inside a collapsed `<details>`). Such an element is read as written, not as displayed |
 
 ## Quality Checks (offline)
 
-The repository ships a deterministic, fully offline test suite (Node.js, no dependencies):
+The repository ships a deterministic, fully offline test suite (Node.js and Python, no
+dependencies):
 
 ```bash
-python scripts/run_checks.py
+python scripts/run_checks.py --au3check <Au3Check.exe> --autoit3 <AutoIt3.exe>
 node tests/run-tests.js
 ```
 
-It runs three gates:
+A missing tool is reported as `SKIPPED` and the exit code stays 0, so CI without AutoIt
+runs unchanged. `--au3check` adds the syntax check of every `.au3` file, `--autoit3` the
+self-tests of the UDF internals in `tests/au3/`. Together the two commands run:
 
 1. **Public safety scan** - secrets, tokens, private keys, local user paths and build artefacts.
 2. **AutoIt static analysis** - balanced blocks (`Func`/`If`/`While`/`For`/`Select`/`Switch`/`With`/`Do`),
    duplicate functions, resolvable `#include` targets and the script-escaping rules from SECURITY.md
    (SECURITY.md documents how far that enforcement actually reaches).
-3. **JavaScript and bridge tests** - syntax check of every shipped `.js` file plus DOM-level
+3. **Protocol check** - VTable, struct and `DllCall` against the WebView2 SDK header.
+4. **JavaScript and bridge tests** - syntax check of every shipped `.js` file plus DOM-level
    regression tests that feed hostile database metadata into the SQLiteManager UI.
+5. **Script injection and page interaction tests** - the scripts the UDF sends to a page run
+   against a model of a page (plain objects, no browser): quoting, events, refusals, and the
+   text rule for hidden and collapsed elements.
+6. **Extension and surface checks** - the CSP of every extension, and that every public
+   function has its line in this README and its section in the wiki.
 
 Add `--skip-git` to skip the git-based artefact checks (e.g. when running from a source archive).
 See [tests/README.md](tests/README.md) for details.
@@ -453,9 +630,9 @@ The trust model of the AutoIt <-> JavaScript bridge and hardening guidance are d
 
 ## Deployment Checklist
 
-- [ ] Include WebView2_Native.au3, WebView2_Runtime.au3
+- [ ] Include WebView2_Native.au3 (it includes the other UDF files by relative path) and WebView2_Runtime.au3
 - [ ] Include WebView2Loader.dll and Helper DLLs (from `bin/`)
-- [ ] Include WebView2_Callbacks.au3, WebView2_COM.au3
+- [ ] Copy the whole `Include/` folder: the UDF files include each other
 - [ ] Add Runtime check on application startup
 - [ ] Test on target Windows versions
 - [ ] Handle missing Runtime gracefully

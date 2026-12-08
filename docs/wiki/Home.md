@@ -34,6 +34,7 @@ WebView2 is a Microsoft control that allows embedding web content (HTML, CSS, Ja
 ### Reference
 - [API Reference](API-Reference.md) - Complete function documentation
 - [JavaScript Communication](JavaScript-Communication.md) - AutoIt ↔ JavaScript patterns
+- [Page Interaction](API-Reference.md#page-interaction-webview2_domau3) - Read and fill page elements by CSS selector
 - [Troubleshooting](Troubleshooting.md) - Common issues and solutions
 
 ### Showcase
@@ -149,7 +150,14 @@ WebView2-UDF/
 │   ├── WebView2_Native.au3
 │   ├── WebView2_Runtime.au3
 │   ├── WebView2_Callbacks.au3
-│   └── WebView2_COM.au3
+│   ├── WebView2_COM.au3
+│   ├── WebView2_Execute.au3
+│   ├── WebView2_Json.au3
+│   ├── WebView2_Dom.au3
+│   ├── WebView2_DomScripts.au3
+│   ├── WebView2_Dialog.au3
+│   ├── WebView2_Capture.au3
+│   └── WebView2_Script.au3
 ├── bin/                        # All DLLs (central location)
 │   ├── WebView2Loader_x64.dll
 │   ├── WebView2Loader_x86.dll

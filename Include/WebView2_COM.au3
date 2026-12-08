@@ -236,6 +236,14 @@ Global Const $COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG = 0
 Global Const $COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG = 1
 
 ; ===============================================================================================================================
+; COREWEBVIEW2_SCRIPT_DIALOG_KIND Enumeration
+; ===============================================================================================================================
+Global Const $COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT = 0
+Global Const $COREWEBVIEW2_SCRIPT_DIALOG_KIND_CONFIRM = 1
+Global Const $COREWEBVIEW2_SCRIPT_DIALOG_KIND_PROMPT = 2
+Global Const $COREWEBVIEW2_SCRIPT_DIALOG_KIND_BEFOREUNLOAD = 3
+
+; ===============================================================================================================================
 ; Structure Tag Definitions (for DllStructCreate) - using WV2 prefix to avoid conflicts
 ; ===============================================================================================================================
 Global Const $tagWV2_GUID = "ulong Data1;ushort Data2;ushort Data3;byte Data4[8]"
@@ -505,7 +513,9 @@ Func _WV2COM_PtrToWStr($pStr)
 
     Local $iLen = $aLen[0]
     If $iLen <= 0 Then Return ""
-    If $iLen > 65536 Then $iLen = 65536  ; Safety limit
+    ; Only a damaged pointer reports a wild length; 2^24 characters are 32 MB, and a
+    ; page text or a script result can be longer than the former limit of 65536
+    If $iLen > 16777216 Then $iLen = 16777216
 
     ; Now read the string with the known length
     Local $tStr = DllStructCreate("wchar[" & ($iLen + 1) & "]", $pStr)

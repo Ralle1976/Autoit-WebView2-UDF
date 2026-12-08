@@ -132,19 +132,22 @@ Sleep(2000)  ; Wait for page to load
 
 ; Get document title
 Local $sTitle = _WebView2_ExecuteScript($aWebView, "document.title")
+If Not @error Then $sTitle = _WebView2_JsonUnquote($sTitle)   ; text arrives as a string literal
 ConsoleWrite("Title: " & $sTitle & @CRLF)
 
 ; Get current URL
 Local $sURL = _WebView2_ExecuteScript($aWebView, "window.location.href")
+If Not @error Then $sURL = _WebView2_JsonUnquote($sURL)
 ConsoleWrite("URL: " & $sURL & @CRLF)
 
-; Count all links
+; Count all links (a number needs no decoding)
 Local $sLinkCount = _WebView2_ExecuteScript($aWebView, "document.querySelectorAll('a').length")
 ConsoleWrite("Links: " & $sLinkCount & @CRLF)
 
 ; Get all link texts
 Local $sLinks = _WebView2_ExecuteScript($aWebView, _
     "Array.from(document.querySelectorAll('a')).map(a => a.textContent).join(', ')")
+If Not @error Then $sLinks = _WebView2_JsonUnquote($sLinks)
 ConsoleWrite("Link texts: " & $sLinks & @CRLF)
 
 While GUIGetMsg() <> $GUI_EVENT_CLOSE
@@ -186,6 +189,81 @@ _WebView2_ExecuteScript($aWebView, _
 ---
 
 ## Forms and User Input
+
+### Fill and Read a Form (Page Interaction)
+
+The page needs no script of its own: `WebView2_Dom.au3` waits for an element, sets its
+value the way typing does, clicks and reads back.
+
+```autoit
+; $aWebView created as above, the page loading
+
+; Wait for the form, fill it, send it
+_WebView2_WaitForElement($aWebView, "#username", 10000)
+_WebView2_SetElementValue($aWebView, "#username", 'O"Brien \ Admin')
+_WebView2_SetElementValue($aWebView, "#country", "DE")
+_WebView2_ClickElement($aWebView, "#newsletter")       ; tick a checkbox: click it
+_WebView2_ClickElement($aWebView, "button[onclick='submitForm()']")
+
+; Read what the page holds
+Local $sEmail = _WebView2_GetElementValue($aWebView, "#email")
+Local $bTicked = (_WebView2_GetElementProperty($aWebView, "#newsletter", "checked") = "true")
+```
+
+A call that fails says why: `@error = 4` when no element matches the selector, `@error = 5`
+when the element refuses (disabled, a file input, a value the browser does not take as
+given). See the [API Reference](API-Reference.md#page-interaction-webview2_domau3).
+
+A complete runnable demo with its own proof is
+[Examples/Example_PageInteraction.au3](../../Examples/Example_PageInteraction.au3):
+
+```bash
+AutoIt3_x64.exe Examples\Example_PageInteraction.au3 /proof C:\my-page-output
+```
+
+It fills a registration form, reads it back and runs 119 checks on one page — value,
+events, refused values, a late answer, a blocked page — and writes `report.txt` and
+`pageinteraction.png`. `Exit 0` only when every check passed.
+
+---
+
+### Answer Page Dialogs
+
+A page that calls `confirm()` before it submits waits for an answer. The runtime shows its
+own dialog by default, so an automation hangs. Install the policy after `_WebView2_Create()`
+and before the first navigation:
+
+```autoit
+$aWebView = _WebView2_Create($hGUI, 0, 0, 1000, 700)
+_WebView2_SetScriptDialogCallback($aWebView)          ; dismiss every dialog
+; _WebView2_SetScriptDialogCallback($aWebView, True)  ; or accept every dialog
+_WebView2_Navigate($aWebView, "https://example.com/order")
+```
+
+To decide per dialog, name a function. It receives kind, message, address and default text
+and returns `True` (accept), `False` (dismiss) or a text (accept as the prompt result):
+
+```autoit
+Func _OnDialog($sKind, $sMessage, $sUri, $sDefaultText)
+    If $sKind = "prompt" Then Return "Ada"
+    If $sKind = "confirm" And $sMessage = "Place order?" Then Return True
+    Return False
+EndFunc
+
+_WebView2_SetScriptDialogCallback($aWebView, "_OnDialog")
+```
+
+The runnable demo shows all three policies:
+
+```bash
+AutoIt3_x64.exe Examples\Example_ScriptDialogs.au3 /proof C:\my-dialog-output
+```
+
+It writes `report.txt` and `scriptdialogs.png` and runs 51 live checks — dismiss, accept,
+per-dialog decision, a hostile message, a dialog during a wait. `Exit 0` only when every
+check passed.
+
+---
 
 ### Form Data Extraction
 
@@ -262,6 +340,10 @@ _WebView2_Close($g_aWebView)
 Func _CheckAction()
     Local $sResult = _WebView2_ExecuteScript($g_aWebView, "getPendingAction()")
     If $sResult = "null" Or $sResult = "" Then Return
+
+    ; The page returns a JSON text, which arrives as a string literal: decode it
+    $sResult = _WebView2_JsonUnquote($sResult)
+    If @error Then Return
 
     ; Parse JSON (simplified)
     If StringInStr($sResult, '"action":"submit"') Then

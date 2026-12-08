@@ -171,7 +171,10 @@ _WebView2_Navigate($aWebView, "file:///" & @ScriptDir & "/ui/index.html")
 _WebView2_ExecuteScript($aWebView, "document.body.style.background = 'red'")
 
 ; Get page title
+; A text result arrives as a JSON string literal, quotes included.
+; A number or a boolean result needs no decoding.
 Local $sTitle = _WebView2_ExecuteScript($aWebView, "document.title")
+If Not @error Then $sTitle = _WebView2_JsonUnquote($sTitle)
 MsgBox(64, "Page Title", $sTitle)
 
 ; Call a JavaScript function
@@ -179,6 +182,7 @@ _WebView2_ExecuteScript($aWebView, "showMessage('Hello from AutoIt!')")
 
 ; Get form values
 Local $sName = _WebView2_ExecuteScript($aWebView, "document.getElementById('name').value")
+If Not @error Then $sName = _WebView2_JsonUnquote($sName)
 ```
 
 ---
@@ -226,9 +230,24 @@ WEnd
 
 ---
 
+## Step 6: Fill a Form
+
+The page interaction functions wait for, fill and click page elements by CSS selector, so the page needs no script of its own:
+
+```autoit
+_WebView2_WaitForElement($aWebView, "#name", 10000)
+_WebView2_SetElementValue($aWebView, "#name", 'O"Brien \ Admin')
+_WebView2_ClickElement($aWebView, "#send")
+```
+
+Quotes and backslashes in a value need no escaping. See [Page Interaction](API-Reference.md#page-interaction-webview2_domau3) in the API reference.
+
+---
+
 ## Next Steps
 
 - [Examples](Examples.md) - More detailed examples
 - [API Reference](API-Reference.md) - All available functions
+- [Page Interaction](API-Reference.md#page-interaction-webview2_domau3) - Read and fill page elements by CSS selector
 - [JavaScript Communication](JavaScript-Communication.md) - Advanced communication patterns
 - [SQLiteManager](SQLiteManager.md) - Full application example

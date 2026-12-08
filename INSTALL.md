@@ -49,11 +49,17 @@ Copy the `Include/` and `bin/` folders to your project:
 
 ```
 Include/
-    WebView2_Native.au3       ; Native COM implementation
+    WebView2_Native.au3       ; Native COM implementation (includes the other UDF files)
     WebView2_Runtime.au3      ; Runtime detection/installation
     WebView2_Callbacks.au3    ; COM callback handlers
-    WebView2_Capture.au3      ; PNG/JPEG capture of rendered content
     WebView2_COM.au3          ; COM interface definitions
+    WebView2_Execute.au3      ; Script execution
+    WebView2_Json.au3         ; JSON string literals for script arguments and results
+    WebView2_Dom.au3          ; Page interaction: wait for, read, fill and click elements
+    WebView2_DomScripts.au3   ; The script templates WebView2_Dom.au3 sends to the page
+    WebView2_Dialog.au3       ; Answer JavaScript dialogs (alert, confirm, prompt)
+    WebView2_Script.au3       ; Script injection into every document
+    WebView2_Capture.au3      ; PNG/JPEG capture of rendered content
 
 bin/
     WebView2Helper.dll        ; Helper DLL (default)
@@ -63,6 +69,8 @@ bin/
     WebView2Loader_x64.dll    ; Microsoft loader (64-bit)
     WebView2Loader_x86.dll    ; Microsoft loader (32-bit)
 ```
+
+**Include files:** copy the whole `Include/` folder. `WebView2_Native.au3` includes the other UDF files by relative path, so `#include "Include\WebView2_Native.au3"` is all a script needs.
 
 **Important:** The correct architecture DLL (x86 or x64) is automatically selected based on your AutoIt version.
 
@@ -106,6 +114,13 @@ WEnd
 _WebView2_Close($aWebView)
 ```
 
+For a check that proves itself, run one of the self-verifying examples (exit code 0 only when every check passed; see "Verify Your Installation" in the README):
+
+```batch
+AutoIt3_x64.exe Examples\Example_LiveSmoke.au3 C:\my-smoke-output
+AutoIt3_x64.exe Examples\Example_PageInteraction.au3 /proof C:\my-page-output
+```
+
 ## Troubleshooting
 
 ### WebView2 Runtime not installed
@@ -130,7 +145,7 @@ Or download manually from Microsoft: https://developer.microsoft.com/microsoft-e
 
 ### WebView2Helper.dll not found
 
-**Symptom:** Console shows `Warning: WebView2Helper.dll not found`; `_WebView2_SetMessageCallback()` and `_WebView2_SetNavigationCallback()` return `False` with `@error = 2`
+**Symptom:** Console shows `WebView2Helper.dll not found, using fallback mode`; `_WebView2_Create()` can fail with `@error = 4` and the debug line `CreateCoreWebView2Controller failed: 0x802A000C`. Callbacks, script execution, navigation waits, capture and page interaction work without the helper DLL.
 
 **Solution:**
 - Verify `WebView2Helper_x64.dll` or `WebView2Helper_x86.dll` is in one of the search locations from Step 2
@@ -176,9 +191,15 @@ function getPendingAction() {
 ; In event loop
 Local $sResult = _WebView2_ExecuteScript($aWebView, "getPendingAction()")
 If $sResult <> "null" And $sResult <> "" Then
-    ; Process result
+    ; The page returned a JSON text, which arrived as a string literal: decode it
+    $sResult = _WebView2_JsonUnquote($sResult)
+    If Not @error Then
+        ; Process result
+    EndIf
 EndIf
 ```
+
+A result that is text arrives as a JSON string literal, quotes included; decode it with `_WebView2_JsonUnquote()`. To read, fill or click a single element, use the page interaction functions (`_WebView2_WaitForElement`, `_WebView2_GetElementText`, `_WebView2_SetElementValue`) instead of a page script. See "Working with page elements" in the README.
 
 ### Modern website doesn't render
 
@@ -209,11 +230,7 @@ Local $aWebView = _WebView2_Create($hGUI, 0, 0, 800, 600, $sUserDataFolder)
 
 When distributing your application:
 
-- [ ] Include WebView2_Native.au3
-- [ ] Include WebView2_Runtime.au3
-- [ ] Include WebView2_Callbacks.au3
-- [ ] Include WebView2_Capture.au3
-- [ ] Include WebView2_COM.au3
+- [ ] Include WebView2_Native.au3 (it includes the other UDF files by relative path) and WebView2_Runtime.au3
 - [ ] Include WebView2Loader_x64.dll and WebView2Loader_x86.dll
 - [ ] Include WebView2Helper_x64.dll and WebView2Helper_x86.dll
 - [ ] Visual C++ 2015-2022 Redistributable installed on target machine (the helper DLLs need `VCRUNTIME140.dll`)
@@ -274,5 +291,5 @@ The script writes both DLLs to `bin\` (and copies them to `Include\` and `Exampl
 |-----------|---------|-------|
 | AutoIt | 3.3.16.1+ | Required |
 | WebView2 Runtime | Latest Evergreen | Auto-updates, backward compatible |
-| Windows | 7 SP1 - 11 | Windows 10/11 recommended |
+| Windows | 10 and 11 | No WebView2 Runtime support for Windows 7/8/8.1 and Server 2008 R2 |
 | WebView2Loader.dll | From Microsoft WebView2 SDK | Included in package |

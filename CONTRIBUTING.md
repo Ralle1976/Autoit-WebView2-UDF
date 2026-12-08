@@ -18,7 +18,7 @@ Contributions are welcome when kept focused, verifiable, and clean.
      python scripts/run_checks.py
      node tests/run-tests.js
      ```
-     With AutoIt installed in its default location, or pointed to via `--au3check <path>`, the AutoIt syntax of every `.au3` file is checked as well.
+     With AutoIt installed in its default location, or pointed to via `--au3check <path>`, the AutoIt syntax of every `.au3` file is checked as well; `--autoit3 <path>` adds the AutoIt self-tests in `tests/au3/`.
    - When you modify `src/WebView2Helper.c`, rebuild the DLLs in `bin/` (`src\build_helper.bat`) and commit them together with the source change. The UDF loads the prebuilt DLLs, so a source-only change never reaches users.
 
 ## Checks in detail
