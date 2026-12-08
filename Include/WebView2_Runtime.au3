@@ -132,7 +132,10 @@ Func _WebView2Runtime_CheckAndPromptInstall($bSilent = False, $bUseBootstrapper 
     EndIf
 
     ; Download and install
-    Return _WebView2Runtime_DownloadAndInstall($bSilent, $bUseBootstrapper)
+    Local $bInstalled = _WebView2Runtime_DownloadAndInstall($bSilent, $bUseBootstrapper)
+    Local $iError = @error, $iExtended = @extended
+    ; A plain Return would set @error back; the download numbers its failures 1 and 2, this function 2 and 3
+    Return SetError($iError = 0 ? 0 : $iError + 1, $iExtended, $bInstalled)
 EndFunc
 
 ; #FUNCTION# ====================================================================================================================

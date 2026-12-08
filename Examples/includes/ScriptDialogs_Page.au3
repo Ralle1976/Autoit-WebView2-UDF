@@ -11,7 +11,9 @@
 ; Not a script to run. The page knows nothing about AutoIt: it calls the browser's own
 ; confirm(), prompt() and alert() and writes what comes back into its readout column.
 ; The left column asks, the right column shows the answer, the way a measurement bench
-; separates input from readout.
+; separates input from readout. The three lines under the buttons are text, not code
+; the page runs: the one line each policy takes in AutoIt. The checks of the example
+; put what each policy made the page read between the two.
 ;
 ; Surfaces follow DESIGN.md: graphite canvas, one accent for the primary action, rows
 ; instead of cards, monospace values.
@@ -37,7 +39,18 @@ Func _ScriptDialogs_Html()
     $sHtml &= '.row{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:1px solid #2f4258}'
     $sHtml &= '.label{color:#93a3ba}'
     $sHtml &= '.value{font-family:Consolas,"Courier New",monospace;font-variant-numeric:tabular-nums;text-align:right}'
-    $sHtml &= '#result{margin-top:20px;color:#4ade80;font-family:Consolas,monospace;font-size:13px}'
+    $sHtml &= '.calls{margin-top:28px}'
+    $sHtml &= '.call{padding:8px 0;border-bottom:1px solid #2f4258}'
+    $sHtml &= '.call span{display:block}'
+    $sHtml &= '.call code{font-family:Consolas,"Courier New",monospace;font-size:12px;white-space:nowrap}'
+    $sHtml &= '#policies-head{margin-top:16px;font-size:12px;color:#93a3ba;padding-bottom:4px}'
+    $sHtml &= '#policies .prow{display:flex;justify-content:space-between;gap:12px;padding:3px 0;'
+    $sHtml &= 'border-bottom:1px solid #2f4258;font-size:12px}'
+    $sHtml &= '#policies .pvalue{font-family:Consolas,"Courier New",monospace;white-space:nowrap}'
+    $sHtml &= '#result{margin-top:16px;color:#4ade80;font-family:Consolas,"Courier New",monospace;font-size:13px;'
+    $sHtml &= 'line-height:1.5}'
+    $sHtml &= '#result span{display:block}'
+    $sHtml &= '#result .detail{color:#93a3ba;font-size:12px}'
     $sHtml &= '@media (prefers-reduced-motion:reduce){button{transition:none}}'
     $sHtml &= '</style></head><body>'
     $sHtml &= '<div class="left">'
@@ -47,6 +60,11 @@ Func _ScriptDialogs_Html()
     $sHtml &= '<button id="name">Ask prompt() - "Your name?"</button>'
     $sHtml &= '<button id="alert">Ask alert() - "Saved"</button>'
     $sHtml &= '<button id="hostile">Ask confirm() with quotes, backslash and line feed</button>'
+    $sHtml &= '<div class="calls">'
+    $sHtml &= '<div class="call"><span class="label">Dismiss every dialog</span><code>_WebView2_SetScriptDialogCallback($g_aWebView2)</code></div>'
+    $sHtml &= '<div class="call"><span class="label">Accept every dialog</span><code>_WebView2_SetScriptDialogCallback($g_aWebView2, True)</code></div>'
+    $sHtml &= '<div class="call"><span class="label">A function decides per dialog</span><code>_WebView2_SetScriptDialogCallback($g_aWebView2, "_OnDialog")</code></div>'
+    $sHtml &= '</div>'
     $sHtml &= '</div>'
     $sHtml &= '<div class="right">'
     $sHtml &= '<h2>Readout</h2>'
@@ -56,17 +74,27 @@ Func _ScriptDialogs_Html()
     $sHtml &= '<div class="row"><span class="label">alert() completed</span><span id="alert-out" class="value">not asked</span></div>'
     $sHtml &= '<div class="row"><span class="label">confirm() after a hostile message</span><span id="hostile-out" class="value">not asked</span></div>'
     $sHtml &= '<div class="row"><span class="label">confirm() during a wait</span><span id="timed-out" class="value">not asked</span></div>'
+    $sHtml &= '<div id="policies-head">What each policy made the page read</div><div id="policies"></div>'
     $sHtml &= '<div id="result">ready</div>'
     $sHtml &= '</div>'
     $sHtml &= '<script>'
     $sHtml &= 'function setText(id,t){document.getElementById(id).textContent=t;}'
+    $sHtml &= 'function policyRows(rows){var box=document.getElementById("policies");'
+    $sHtml &= 'for(var i=0;i<rows.length;i++){var d=document.createElement("div");d.className="prow";'
+    $sHtml &= 'var a=document.createElement("span");a.textContent=rows[i][0];'
+    $sHtml &= 'var b=document.createElement("span");b.className="pvalue";b.textContent=rows[i][1];'
+    $sHtml &= 'd.appendChild(a);d.appendChild(b);box.appendChild(d);}}'
     $sHtml &= 'function askConfirm(){var r=confirm("Place order?");setText("confirm-out",String(r));}'
     $sHtml &= 'function askPrompt(){var r=prompt("Your name?","Ada");setText("prompt-out",r===null?"null":r);}'
     $sHtml &= 'function askAlert(){alert("Saved");setText("alert-out","after alert");}'
     $sHtml &= 'function askHostile(t){var r=confirm(t);setText("hostile-out",String(r));}'
     $sHtml &= 'function startTimedDialog(){setTimeout(function(){var r=confirm("Timed check?");'
     $sHtml &= 'setText("timed-out",String(r));},300);}'
-    $sHtml &= 'function markDialogs(p,f,v){setText("result","Proof: "+p+" passed, "+f+" failed - WebView2 "+v);}'
+    ; Two lines on purpose: the result, then what it was measured with
+    $sHtml &= 'function markDialogs(p,f,d){var r=document.getElementById("result");r.innerHTML="";'
+    $sHtml &= 'var s=document.createElement("span");s.textContent="Proof before this picture: "+p+" passed, "+f+" failed";r.appendChild(s);'
+    $sHtml &= 'var b=document.createElement("span");b.className="detail";b.textContent=d;r.appendChild(b);'
+    $sHtml &= 'r.style.color=f?"#fca5a5":"#4ade80";}'
     $sHtml &= 'document.getElementById("order").addEventListener("click",askConfirm);'
     $sHtml &= 'document.getElementById("name").addEventListener("click",askPrompt);'
     $sHtml &= 'document.getElementById("alert").addEventListener("click",askAlert);'

@@ -1,69 +1,109 @@
 # Release Checklist (for Tango)
 
 Compact go/no-go list for the next release. Verified on branch
-`fleet/job-mxdq855e-bb7271` (2026-12-08, based on `main @ ce92398`). The branch carries
-the Wave 3 milestone (page interaction) and the first Wave 4 function (script dialogs).
-No automated deploy exists for this repository — publishing happens only after Tango's
-explicit go.
+`fleet/job-mxdz1x7t-4e0474` (2026-12-08). It stands on `fleet/job-mxdq855e-bb7271`
+(`151c7dc`, based on `main @ ce92398`), which carries the page interaction, the script
+dialogs and the two-instance example, and adds what the test wave found on that branch:
+a creation that answers instead of hanging, the x64 path without
+`WebView2Helper.dll`, and ten self-tests. No automated deploy exists for this
+repository — publishing happens only after Tango's explicit go.
 
 ## Automated gates (all green, verified locally)
 
 | Gate | Command | Result |
 |------|---------|--------|
-| Hygiene (secrets/paths/AI artifacts) | `python scripts/run_checks.py` | PASSED — 0 findings across 192 files |
-| Protocol check vs WebView2 SDK 1.0.3650.58 | `python scripts/run_checks.py` | PASSED — 40 UDF vtable accesses verified |
+| Hygiene (secrets/paths/AI artifacts) | `python scripts/run_checks.py` | PASSED — 0 findings across 214 files |
+| Protocol check vs WebView2 SDK 1.0.3650.58 | `python scripts/check_protocol.py` | PASSED — 43 UDF vtable accesses, 4 helper vtable accesses, 5 message ids, 10 DllCall signatures, 3 helper DLLs |
 | JS syntax | `node --check` (via run_checks.py) | PASSED — 74 files |
-| AutoIt syntax (Au3Check 3.3.16.1) | via run_checks.py | PASSED — 43 files |
-| AutoIt self-tests (Json, Dom, Dialog) | via run_checks.py --autoit3 | PASSED — 3 files, 41/41 dialog checks |
-| JS bridge tests | `node tests/run-tests.js` | 13 passed, 0 failed |
+| AutoIt syntax (Au3Check 3.3.16.1) | via run_checks.py | PASSED — 63 files |
+| AutoIt self-tests | `python scripts/run_checks.py --au3check <Au3Check.exe> --autoit3 <AutoIt3.exe>` | PASSED — 10 files, 561 checks, on the x86 and again on the x64 interpreter |
+| Public safety scan | `node tests/run-tests.js` | PASSED — 217 files, 0 problems |
+| AutoIt static analysis | via run-tests.js | PASSED — 63 files, 0 errors, 0 warnings |
+| JS bridge tests | via run-tests.js | 13 passed, 0 failed |
 | Script injection tests | via run-tests.js | 11 passed, 0 failed |
 | Page interaction tests | via run-tests.js | 17 + 6 + 9 passed, 0 failed |
 | Extension CSP tests | via run-tests.js | 3 passed, 0 failed |
-| Docs/UDF surface alignment | via run-tests.js | 48 functions ↔ 50 README rows ↔ 48 wiki sections |
+| Docs/UDF surface alignment | via run-tests.js | 15 UDF files, 48 functions ↔ 52 README rows ↔ 48 wiki sections |
 
-## Live proof (interactive machine with WebView2 Runtime required)
+`run_checks.py` runs the self-tests with the interpreter it is given. To cover both
+architectures, call it a second time with `AutoIt3_x64.exe`. The ten self-tests:
 
-Runtime 158.0.4370.61, AutoIt 3.3.16.1, x64 and x86. Every run is non-interactive and
-exits 0 only when all of its checks pass.
+| Self-test | Checks | What it executes |
+|-----------|--------|------------------|
+| `ArgumentSelfTest.au3` | 150 | the instance argument of the public functions: the array, a raw pointer, a damaged array |
+| `BoundsSelfTest.au3` | 6 | the bounds call |
+| `CaptureSelfTest.au3` | 5 | the stream of a capture |
+| `CreationSelfTest.au3` | 42 | the helper protocol, the controller fence, the guards of a creation |
+| `DialogSelfTest.au3` | 41 | the dialog rules, the argument pass-through, refused inputs |
+| `DomSelfTest.au3` | 136 | the plumbing of the page scripts |
+| `InstanceSelfTest.au3` | 48 | what belongs to one instance |
+| `JsonSelfTest.au3` | 93 | the JSON quoting |
+| `MessageQueueSelfTest.au3` | 11 | the message queue of each instance |
+| `RegistrySelfTest.au3` | 29 | the event table |
+
+Three fixes of a creation are guarded by a check that was run against a broken copy:
+the controller fence (`CreationSelfTest.au3` fails two checks with an empty fence and one
+without its call in `_WebView2_Create()`), the window of the UDF (five checks fail
+without it) and the message ids of the helper DLL (`check_protocol.py` fails on a UDF
+constant that differs, on a base it cannot compute and on one changed message id in a
+DLL).
+
+## Live proof (machine with WebView2 Runtime required)
+
+Runtime 158.0.4370.61, AutoIt 3.3.16.1. Every run is non-interactive and exits 0 only
+when all of its checks pass; all of them were repeated on the x86 and on the x64
+interpreter.
 
 | Proof | Command | Result |
 |-------|---------|--------|
-| Installation smoke | `Example_LiveSmoke.au3 <dir>` | RESULT: ALL CHECKS PASSED (x64) |
-| Script injection | `Example_ScriptInjection.au3 /proof` | 101 messages from a page that never calls `postMessage` (x64) |
-| Web message bridge | `Example_WebMessage.au3 /proof` | callback=116, poll=115 (x64) |
-| Page interaction (Wave 3) | `Example_PageInteraction.au3 /proof <dir>` | 121 PASS, exit 0 (x64 and x86) |
-| Script dialogs (Wave 4) | `Example_ScriptDialogs.au3 /proof <dir>` | 51 PASS, exit 0 (x64 and x86); `scriptdialogs.png` visually checked |
+| Installation smoke | `Example_LiveSmoke.au3 <dir>` | 16 PASS, exit 0 (x64, x86; with `/nohelper` again on both) |
+| Page interaction | `Example_PageInteraction.au3 /proof <dir>` | 121 PASS, exit 0 (x64, x86) |
+| Script dialogs | `Example_ScriptDialogs.au3 /proof <dir>` | 51 PASS, exit 0 (x64, x86) |
+| Two instances | `Example_TwoInstances.au3 /proof <dir>` | 82 PASS, exit 0 (x64, x86); `/nohelper` 83 PASS (x64, x86) |
+| Web message bridge | `Example_WebMessage.au3 /proof` | callback=116, poll=115 (x64, x86) |
+| Script injection | `Example_ScriptInjection.au3 /proof` | 102 messages from a page that never calls `postMessage` (x64, x86) |
+| Refused creations | first three steps of the smoke test, fresh process each | 80 runs, no timeout (x64, x86; 30 + 30 with the helper DLL, 10 + 10 without): error 7 at once, refused creation error 4 in 213–241 ms, every real instance created |
 
-### Script dialogs (new in this wave)
+The smoke test measures what a refused creation costs now: a user data folder below a
+file answers at once with error 7, a creation the runtime refuses answers in 213–242 ms
+with error 4 and the HRESULT of the runtime (`0x80070578` for a parent window that is no
+window) in `@extended`. Before this wave the same case ended as a timeout.
 
-- `_WebView2_SetScriptDialogCallback()` was installed **before** the first navigation —
-  the runtime reads `AreDefaultScriptDialogsEnabled` when it creates a document. Set
-  after loading, the page keeps its dialogs and the script runs into its timeout
-  (measured).
-- Dismiss: `confirm()` returns `false`, `prompt()` returns `null`; a click that opens a
-  dialog returns in 12–31 ms instead of blocking.
-- Accept: `confirm()` returns `true`, `prompt()` returns its default text `Ada`.
-- Per-dialog callback: kind, message, address and default text arrive unchanged,
-  including quotes, backslash, line feed and U+2028; a text return becomes the prompt
-  result `Grace`; a second install does not fire the callback twice.
-- A dialog that opens while `_WebView2_WaitForElement()` pumps messages is answered; the
-  wait ends with its normal timeout (3) instead of a blocked page (2/2).
-- No page content appears on the console (checked against the proof log).
-- Rendered proof visually checked (`docs/assets/scriptdialogs-proof.png`), follows
-  `DESIGN.md` (graphite canvas, one accent for the primary action, rows not cards).
+The four rendered proofs were looked at after the last run (`docs/assets/`):
+`livesmoke-proof.png`, `scriptdialogs-proof.png`, `twoinstances-proof.png` and
+`scriptinjection-proof.png`. Each shows the page the runtime rendered, the proof pictures
+name the number of checks that passed before the capture, and no picture shows a failure
+or an empty band.
+
+## What this wave changed for a user
+
+- `_WebView2_Create()` answered a creation the runtime refused as a timeout after the
+  whole wait. It answers error 3 or 4 at once, with the HRESULT in `@extended`;
+  `@extended = 2` still means a timeout. A user data folder that is a file or lies below
+  one is refused with error 7 before the runtime is started.
+- Each step of a creation waits 60 seconds (`$WV2_CREATE_TIMEOUT`) instead of 15; on a
+  machine under full load the runtime needed up to 21 seconds.
+- Without `WebView2Helper.dll`, `_WebView2_Create()` failed on x64. The `/nohelper`
+  runs above pass there.
+- With two controls, navigation completion, the callbacks and the message queue belong to
+  the instance; a second `_WebView2_Set*Callback()` call no longer reports an event
+  twice.
+- A damaged instance array is refused with error 1 instead of ending in a fatal AutoIt
+  error; `_WebView2_CapturePreview()` no longer crashes the x86 interpreter;
+  `_WebView2_WaitForNavigation()`, `_WebView2_PollWebMessage()` and
+  `_WebView2_SetBounds()` set `@error` on their failure paths.
 
 ## Known limitations (documented, non-blocking)
 
-- Without `WebView2Helper.dll`, `_WebView2_Create` can fail with
-  HRESULT 0x802A000C (fallback controller path) — documented in
-  `docs/wiki/Troubleshooting.md`; the repo ships all DLL variants in `bin/`.
-- Only one navigation wait at a time (shared singleton handler,
-  last-registered WebView2 wins) — documented in the API reference.
-- The injected script only affects documents created **after** the call —
-  inject before navigating.
-- A page running in a sandbox or under a restrictive Content-Security-Policy
-  can limit what the injected script may do; a sandbox without `allow-modals` ignores
-  `alert()`.
+- The creation state is kept once per process: create instances one after the other. A
+  second `_WebView2_Create()` from inside a WebView2 callback answers error 6.
+- What is kept for a controller is cleared before the runtime is asked for one. What the
+  helper DLL keeps itself for a late answer is not cleared with it, and a late answer
+  that arrives during the wait of the next creation is not told apart.
+- The injected script only affects documents created **after** the call — inject before
+  navigating.
+- A page running in a sandbox or under a restrictive Content-Security-Policy can limit
+  what the injected script may do; a sandbox without `allow-modals` ignores `alert()`.
 - Script dialogs: one policy per process (the last call wins for all instances); the
   function must run before the first navigation; the callback must not call a WebView2
   function; accepting `beforeunload` lets a page leave without asking.
@@ -73,20 +113,18 @@ exits 0 only when all of its checks pass.
 
 ## Zero-leak status
 
-- `git diff` scanned: no credentials, no absolute local paths, no private IPs/hostnames,
-  no AI artifacts. Runtime console output names local install paths, but no such path is
-  written into a tracked file.
-- Hygiene gate (above) additionally scanned all 192 tracked files.
-- The dialog proof logs no page content; a grep for the demo messages in the proof log
-  returns 0 lines.
+- Diff of the branch scanned: no credentials, no absolute local paths, no private
+  IPs/hostnames, no AI artifacts. Console output of a live run names local install
+  paths; no such path is written into a tracked file.
+- The hygiene gate (above) additionally scanned all 214 files of the working tree.
 
 ## Before publishing (manual steps)
 
-1. Merge `fleet/job-mxdq855e-bb7271` into `main` (manual merge — this repo is public;
+1. Merge `fleet/job-mxdz1x7t-4e0474` into `main` (manual merge — this repo is public;
    never auto-push main).
 2. Spot-check the GitHub rendering of README.md and the wiki pages.
 3. Tag the release (recommended: v2.1.0) and update this file's "Verified" line.
 
 No deploy pipeline is configured for this repository — the only CI workflow is the
-`Public Hygiene Gate` (`hygiene.yml`, runs on PRs and main pushes). Nothing publishes
-automatically.
+`Public Hygiene Gate` (`hygiene.yml`, runs on PRs and main pushes; it runs the hygiene
+scan and the protocol check). Nothing publishes automatically.

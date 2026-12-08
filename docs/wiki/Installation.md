@@ -110,10 +110,21 @@ Copy the `Include` folder to your project:
 ```
 YourProject/
 ├── Include/
-│   ├── WebView2_Native.au3       # Core functions
+│   ├── WebView2_Native.au3       # Core functions (includes the other UDF files)
 │   ├── WebView2_Runtime.au3      # Runtime detection
 │   ├── WebView2_Callbacks.au3    # COM callbacks
+│   ├── WebView2_Events.au3       # Shared events, registered once per instance
+│   ├── WebView2_CreateHandlers.au3 # Completed handlers for creating the environment and controller
+│   ├── WebView2_Notify.au3        # The window on which the helper DLL reports how a creation ended
+│   ├── WebView2_UserDataFolder.au3 # The look at the user data folder before a creation starts the runtime
 │   ├── WebView2_COM.au3          # COM interfaces
+│   ├── WebView2_Execute.au3       # Script execution
+│   ├── WebView2_Json.au3          # JSON string literals for script arguments and results
+│   ├── WebView2_Dom.au3           # Page interaction: wait for, read, fill and click elements
+│   ├── WebView2_DomScripts.au3    # The script templates WebView2_Dom.au3 sends to the page
+│   ├── WebView2_Dialog.au3        # Answer JavaScript dialogs (alert, confirm, prompt)
+│   ├── WebView2_Capture.au3       # PNG/JPEG capture of rendered content
+│   ├── WebView2_Script.au3        # Script injection into every document
 │   ├── WebView2Helper_x64.dll    # 64-bit helper
 │   ├── WebView2Helper_x86.dll    # 32-bit helper
 │   ├── WebView2Loader_x64.dll    # 64-bit loader
@@ -122,6 +133,13 @@ YourProject/
 ```
 
 **Important:** The correct architecture DLL is automatically selected based on your AutoIt version.
+Copy the whole `Include` folder: `WebView2_Native.au3` includes the other UDF files.
+
+The helper DLL is optional. Without it the UDF creates the control with its
+AutoIt-native handlers (console: `WebView2Helper.dll not found, using fallback mode`);
+measured on x64 and x86 with `Example_TwoInstances.au3 /nohelper /proof`. To run a script
+without it on purpose, set `$WV2_USE_HELPER_DLL = False` after the include and before the
+first `_WebView2_Create()`.
 
 ---
 
@@ -228,16 +246,24 @@ DirCreate($sUserDataFolder)
 Local $aWebView = _WebView2_Create($hGUI, 0, 0, 800, 600, $sUserDataFolder)
 ```
 
-### Error 4: Controller creation timeout
+### Error 3 or 4 from `_WebView2_Create()`
 
 **Symptoms:**
-- `@error = 4` from `_WebView2_Create()`
-- "Controller creation timed out"
+- `@error = 3` (environment) or `4` (controller) from `_WebView2_Create()`
+- `@extended = 2`: the step did not answer within 60 seconds
+- Any other `@extended`: a small number (1, 3, 4, 5) names a step of the UDF that
+  failed; anything else is the HRESULT of the runtime
 
 **Solution:**
-1. Ensure all include files are present
-2. Check antivirus isn't blocking
-3. Try running as administrator
+1. A user data folder that is a file or lies below one is refused with `@error = 7`
+   before the runtime starts. Any other folder the runtime cannot use answers its HRESULT
+   at once. Use a folder the user can write to
+2. `@extended = 2` on a machine under full load: the runtime needs up to 21 seconds for
+   a step there (measured); each step waits 60 seconds
+3. Use the helper DLL from `bin/` that ships with this version — an older one reports
+   on a message the UDF does not read, and a refused creation ends as a timeout
+4. `@error = 6`: the script created a second instance from inside a WebView2 callback
+   while the first was still being created. Create instances one after the other
 
 ---
 

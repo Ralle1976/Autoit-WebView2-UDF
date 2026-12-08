@@ -49,17 +49,21 @@ Copy the `Include/` and `bin/` folders to your project:
 
 ```
 Include/
-    WebView2_Native.au3       ; Native COM implementation (includes the other UDF files)
-    WebView2_Runtime.au3      ; Runtime detection/installation
-    WebView2_Callbacks.au3    ; COM callback handlers
-    WebView2_COM.au3          ; COM interface definitions
-    WebView2_Execute.au3      ; Script execution
-    WebView2_Json.au3         ; JSON string literals for script arguments and results
-    WebView2_Dom.au3          ; Page interaction: wait for, read, fill and click elements
-    WebView2_DomScripts.au3   ; The script templates WebView2_Dom.au3 sends to the page
-    WebView2_Dialog.au3       ; Answer JavaScript dialogs (alert, confirm, prompt)
-    WebView2_Script.au3       ; Script injection into every document
-    WebView2_Capture.au3      ; PNG/JPEG capture of rendered content
+    WebView2_Native.au3          ; Native COM implementation (includes the other UDF files)
+    WebView2_Runtime.au3         ; Runtime detection/installation
+    WebView2_Callbacks.au3       ; COM callback handlers
+    WebView2_Events.au3          ; Registers the shared navigation and message events once per instance
+    WebView2_CreateHandlers.au3  ; Completed handlers for creating the environment and controller
+    WebView2_Notify.au3          ; The window on which the helper DLL reports how a creation ended
+    WebView2_UserDataFolder.au3  ; The look at the user data folder before a creation starts the runtime
+    WebView2_COM.au3             ; COM interface definitions
+    WebView2_Execute.au3         ; Script execution
+    WebView2_Json.au3            ; JSON string literals for script arguments and results
+    WebView2_Dom.au3             ; Page interaction: wait for, read, fill and click elements
+    WebView2_DomScripts.au3      ; The script templates WebView2_Dom.au3 sends to the page
+    WebView2_Dialog.au3          ; Answer JavaScript dialogs (alert, confirm, prompt)
+    WebView2_Script.au3          ; Script injection into every document
+    WebView2_Capture.au3         ; PNG/JPEG capture of rendered content
 
 bin/
     WebView2Helper.dll        ; Helper DLL (default)
@@ -152,22 +156,22 @@ Or download manually from Microsoft: https://developer.microsoft.com/microsoft-e
 - Check that the architecture matches your AutoIt version (x86 or x64)
 - The helper DLL depends on the Visual C++ 2015-2022 Redistributable (`VCRUNTIME140.dll`); install the variant matching your DLL architecture
 
-### Controller creation timeout
+### Error 3 or 4 from `_WebView2_Create()`
 
-**Symptom:** Error 4 from `_WebView2_Create()`, "Controller creation timed out"
+**Symptom:** `@error = 3` (environment) or `4` (controller). `@extended = 2` means the
+step did not answer within 60 seconds; a small number (1, 3, 4, 5) names a step of the
+UDF that failed; anything else is the HRESULT of the runtime
 
-**Possible causes:**
-- Insufficient permissions
-- Invalid user data folder path
-- Callback handles not persisting
-
-**Solution:**
-```autoit
-; Ensure all callback handles are global
-; These are automatically managed by WebView2_Callbacks.au3
-; but verify they are included at the top of your script
-#include "Include\WebView2_Callbacks.au3"
-```
+**Solutions:**
+- A user data folder that is a file or lies below one is refused with `@error = 7`
+  before the runtime starts — use a folder the user can write to. Any other folder the
+  runtime cannot use answers its HRESULT at once
+- On a machine under full load the runtime needs up to 21 seconds for one step
+  (measured); each step waits 60 seconds
+- Use the helper DLL from `bin/` of this version, matching your AutoIt version (x86
+  or x64): an older one reports on a message the UDF does not read
+- `@error = 6`: do not call `_WebView2_Create()` from inside a WebView2 callback
+  while another creation is waiting — create instances one after the other
 
 ### JavaScript communication fails
 

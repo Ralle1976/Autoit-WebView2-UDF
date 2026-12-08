@@ -3,6 +3,9 @@
 #include <WinAPI.au3>
 #include "WebView2_COM.au3"
 #include "WebView2_Callbacks.au3"
+#include "WebView2_CreateHandlers.au3"
+#include "WebView2_Notify.au3"
+#include "WebView2_UserDataFolder.au3"
 #include "WebView2_Capture.au3"
 #include "WebView2_Runtime.au3"
 #include "WebView2_Script.au3"
@@ -10,6 +13,7 @@
 #include "WebView2_Json.au3"
 #include "WebView2_Dom.au3"
 #include "WebView2_Dialog.au3"
+#include "WebView2_Events.au3"
 
 ; #INDEX# =======================================================================================================================
 ; Title .........: WebView2_Native
@@ -69,6 +73,10 @@ Global $__g_sWV2_LoaderPath = ""
 Global $__g_aWV2_Instances[1][6]  ; [0][0] = Count, [n][0] = hWnd, [n][1] = Environment, [n][2] = Controller, [n][3] = WebView2, [n][4] = Settings, [n][5] = UserDataFolder
 $__g_aWV2_Instances[0][0] = 0
 Global $__g_sWV2_DefaultUserDataFolder = @AppDataDir & "\WebView2UDF"
+; Each step of the creation (environment, controller) waits this long in milliseconds.
+; A busy host needs well over ten seconds to start the browser process, while a runtime
+; that refuses answers at once
+Global Const $WV2_CREATE_TIMEOUT = 60000
 ; ===============================================================================================================================
 
 ; ===============================================================================================================================
@@ -168,12 +176,45 @@ EndFunc
 ;                  Failure - 0 and sets @error:
 ;                            1 - WebView2Loader.dll not found
 ;                            2 - WebView2 Runtime not installed
-;                            3 - Failed to create environment
-;                            4 - Failed to create controller
+;                            3 - Failed to create environment (@extended: 2 = timed out,
+;                                1, 3, 4 or 5 = a step of the UDF failed, else the HRESULT)
+;                            4 - Failed to create controller (@extended: 2 = timed out,
+;                                1 = no handler, else the HRESULT)
 ;                            5 - Failed to get WebView2 interface
+;                            6 - A creation is in progress: _WebView2_Create was called
+;                                again from a callback while the runtime was still busy
+;                            7 - The user data folder is a file or lies below one
 ; Author ........: Ralle1976
+; Remarks .......: A user data folder that is a file or lies below one is refused
+;                  with error 7 before the runtime is started. Every other folder
+;                  goes to the runtime, which refuses one it cannot use with its
+;                  HRESULT.
+;                  The runtime creates the environment and the controller while
+;                  Windows messages are pumped, so a GUI callback can run meanwhile.
+;                  Such a callback must not create a second instance: what a creation
+;                  keeps while it waits is one set per process. Create instances one
+;                  after the other.
+;                  Each of the two steps may take up to 60 seconds, which a busy host
+;                  needs; a runtime that refuses answers at once with its HRESULT.
 ; ===============================================================================================================================
 Func _WebView2_Create($hWnd, $iLeft, $iTop, $iWidth, $iHeight, $sUserDataFolder = Default, $bCheckRuntime = True)
+    ; The pending pointers of a creation are one set per process: a second creation
+    ; that starts from a callback meanwhile would be handed the pointers of the first
+    If $__g_bWV2_Creating Then Return SetError(6, 0, 0)
+
+    $__g_bWV2_Creating = True
+    Local $aWebView2 = __WebView2_Create($hWnd, $iLeft, $iTop, $iWidth, $iHeight, $sUserDataFolder, $bCheckRuntime)
+    Local $iError = @error
+    Local $iExtended = @extended
+    $__g_bWV2_Creating = False
+    Return SetError($iError, $iExtended, $aWebView2)
+EndFunc   ; ==> _WebView2_Create
+
+; #FUNCTION# ====================================================================================================================
+; Name ..........: __WebView2_Create
+; Description ...: Internal: the creation itself, _WebView2_Create guards it against a second call
+; ===============================================================================================================================
+Func __WebView2_Create($hWnd, $iLeft, $iTop, $iWidth, $iHeight, $sUserDataFolder = Default, $bCheckRuntime = True)
     ; Initialize COM (required for WebView2)
     _WV2COM_Initialize()
 
@@ -202,6 +243,8 @@ Func _WebView2_Create($hWnd, $iLeft, $iTop, $iWidth, $iHeight, $sUserDataFolder 
     If $sUserDataFolder = Default Or $sUserDataFolder = "" Then
         $sUserDataFolder = $__g_sWV2_DefaultUserDataFolder
     EndIf
+    ; Refused here, before anything is started: see WebView2_UserDataFolder.au3
+    If _WV2_FolderBelowFile($sUserDataFolder) Then Return SetError(7, 0, 0)
     If Not FileExists($sUserDataFolder) Then DirCreate($sUserDataFolder)
 
     ; Process pending window messages (required before WebView2 initialization)
@@ -217,8 +260,8 @@ Func _WebView2_Create($hWnd, $iLeft, $iTop, $iWidth, $iHeight, $sUserDataFolder 
     ; Initialize callback system with the parent window handle
     _WV2CB_Initialize($hWnd)
 
-    ; Reset callback state
-    _WV2CB_ResetState()
+    ; Reset the state of the creation that starts here
+    _WV2CB_ResetCreationState()
 
     ; Create environment handler (uses helper DLL if available)
     Local $pEnvHandler = _WV2CB_CreateEnvironmentHandler($hWnd)
@@ -233,16 +276,24 @@ Func _WebView2_Create($hWnd, $iLeft, $iTop, $iWidth, $iHeight, $sUserDataFolder 
         "ptr", 0, _                 ; environmentOptions (null for defaults)
         "ptr", $pEnvHandler)        ; environmentCreatedHandler
 
-    If @error Or $aResult[0] <> $WV2_S_OK Then
-        ConsoleWrite("[WebView2] CreateCoreWebView2Environment failed: 0x" & Hex($aResult[0]) & @CRLF)
-        Return SetError(3, $aResult[0], 0)
+    Local $iCallError = @error
+    If $iCallError Or $aResult[0] <> $WV2_S_OK Then
+        ; DllCall answers no array when it fails, so its error is read first
+        ConsoleWrite("[WebView2] CreateCoreWebView2Environment failed: " & ($iCallError ? "DllCall error " & $iCallError : "0x" & Hex($aResult[0])) & @CRLF)
+        Return SetError(3, $iCallError ? $iCallError : $aResult[0], 0)
     EndIf
 
     ; Wait for environment creation
-    Local $pEnvironment = _WV2CB_WaitForEnvironment(15000)
+    Local $pEnvironment = _WV2CB_WaitForEnvironment($WV2_CREATE_TIMEOUT)
+    Local $iWaitError = @error
+    Local $iWaitResult = @extended
     If $pEnvironment = 0 Then
-        ConsoleWrite("[WebView2] Environment creation timed out" & @CRLF)
-        Return SetError(3, 2, 0)
+        If $iWaitError = 1 Then
+            ConsoleWrite("[WebView2] Environment creation timed out" & @CRLF)
+            Return SetError(3, 2, 0)
+        EndIf
+        ConsoleWrite("[WebView2] Environment creation refused: 0x" & StringRight(Hex($iWaitResult), 8) & @CRLF)
+        Return SetError(3, $iWaitResult, 0)
     EndIf
 
     ConsoleWrite("[WebView2] Environment created: " & $pEnvironment & " (0x" & Hex($pEnvironment) & ")" & @CRLF)
@@ -257,8 +308,9 @@ Func _WebView2_Create($hWnd, $iLeft, $iTop, $iWidth, $iHeight, $sUserDataFolder 
     Local $pCtrlHandler = _WV2CB_CreateControllerHandler($hWnd)
     If $pCtrlHandler = 0 Then Return SetError(4, 1, 0)
 
-    ; Reset controller ready flag
-    $__g_bWV2_ControllerReady = False
+    ; Nothing is asked of the runtime for the controller yet: what is kept for one
+    ; is a late answer of an earlier creation
+    _WV2CB_FenceControllerState()
 
     ConsoleWrite("[WebView2] Creating controller..." & @CRLF)
 
@@ -288,16 +340,23 @@ Func _WebView2_Create($hWnd, $iLeft, $iTop, $iWidth, $iHeight, $sUserDataFolder 
 
     ; Call CreateCoreWebView2Controller(hWnd, handler)
     $aResult = DllCallAddress("long", $pCreateController, "ptr", $pEnvironment, "hwnd", $hWnd, "ptr", $pCtrlHandler)
-    If @error Or $aResult[0] <> $WV2_S_OK Then
-        ConsoleWrite("[WebView2] CreateCoreWebView2Controller failed: 0x" & Hex($aResult[0]) & @CRLF)
-        Return SetError(4, $aResult[0], 0)
+    $iCallError = @error
+    If $iCallError Or $aResult[0] <> $WV2_S_OK Then
+        ConsoleWrite("[WebView2] CreateCoreWebView2Controller failed: " & ($iCallError ? "DllCall error " & $iCallError : "0x" & Hex($aResult[0])) & @CRLF)
+        Return SetError(4, $iCallError ? $iCallError : $aResult[0], 0)
     EndIf
 
     ; Wait for controller creation
-    Local $pController = _WV2CB_WaitForController(15000)
+    Local $pController = _WV2CB_WaitForController($WV2_CREATE_TIMEOUT)
+    $iWaitError = @error
+    $iWaitResult = @extended
     If $pController = 0 Then
-        ConsoleWrite("[WebView2] Controller creation timed out" & @CRLF)
-        Return SetError(4, 2, 0)
+        If $iWaitError = 1 Then
+            ConsoleWrite("[WebView2] Controller creation timed out" & @CRLF)
+            Return SetError(4, 2, 0)
+        EndIf
+        ConsoleWrite("[WebView2] Controller creation refused: 0x" & StringRight(Hex($iWaitResult), 8) & @CRLF)
+        Return SetError(4, $iWaitResult, 0)
     EndIf
 
     ConsoleWrite("[WebView2] Controller created: " & $pController & @CRLF)
@@ -374,13 +433,12 @@ EndFunc
 ; ===============================================================================================================================
 Func _WebView2_Navigate($pWebView2, $sUrl)
     ; Handle array input
-    If IsArray($pWebView2) Then $pWebView2 = $pWebView2[2]
+    $pWebView2 = __WV2_ArrayElement($pWebView2, 2)
     If $pWebView2 = 0 Then Return SetError(1, 0, False)
 
-    ; Reset the navigation completion flag at start, so _WebView2_WaitForNavigation
-    ; never misses an event that fired between Navigate and the wait call
-    $__g_bWV2_NavigationComplete = False
-    $__g_bWV2_NavigationSuccess = False
+    ; The navigation that starts now is the one _WebView2_WaitForNavigation waits
+    ; for on this instance; a completion that arrives before the wait is kept
+    _WV2EV_StartNavigation($pWebView2)
 
     ; Get VTable
     Local $tVTable = DllStructCreate("ptr", $pWebView2)
@@ -411,13 +469,12 @@ EndFunc
 ; ===============================================================================================================================
 Func _WebView2_NavigateToString($pWebView2, $sHtml)
     ; Handle array input
-    If IsArray($pWebView2) Then $pWebView2 = $pWebView2[2]
+    $pWebView2 = __WV2_ArrayElement($pWebView2, 2)
     If $pWebView2 = 0 Then Return SetError(1, 0, False)
 
-    ; Reset the navigation completion flag at start, so _WebView2_WaitForNavigation
-    ; never misses an event that fired between NavigateToString and the wait call
-    $__g_bWV2_NavigationComplete = False
-    $__g_bWV2_NavigationSuccess = False
+    ; The navigation that starts now is the one _WebView2_WaitForNavigation waits
+    ; for on this instance; a completion that arrives before the wait is kept
+    _WV2EV_StartNavigation($pWebView2)
 
     ; Get VTable
     Local $tVTable = DllStructCreate("ptr", $pWebView2)
@@ -445,29 +502,32 @@ EndFunc
 ; Return values .: Success - True (navigation finished successfully)
 ;                  Failure - False and sets @error:
 ;                            1 - Invalid WebView2 input
-;                            2 - Navigation event handler could not be registered
+;                            2 - Navigation event handler could not be registered (@extended = HRESULT of the
+;                                runtime, or the error of DllCall when the call itself failed)
 ;                            3 - Timeout waiting for the navigation to complete
 ;                            4 - Navigation completed with a failure (e.g. bad URL)
 ; Author ........: Ralle1976
 ; Remarks .......: Registers the ICoreWebView2NavigationCompletedEventHandler once per
 ;                  WebView2 instance and pumps Windows messages while waiting, so the UI
-;                  stays responsive. Call it right before or right after starting the
-;                  navigation - the completion flag is reset by _WebView2_Navigate /
+;                  stays responsive. Call it right after starting the navigation: the
+;                  completion of the instance is reset by _WebView2_Navigate /
 ;                  _WebView2_NavigateToString, so an event that already fired is never
-;                  missed. Requires no helper DLL.
+;                  missed. Only the instance that was navigated ends the wait, a
+;                  navigation that completes on another instance does not. Requires no
+;                  helper DLL.
 ; ===============================================================================================================================
 Func _WebView2_WaitForNavigation($vWebView2, $iTimeout = 30000)
     ; Accept both the _WebView2_Create array and a raw ICoreWebView2 pointer
-    If IsArray($vWebView2) And UBound($vWebView2) >= 3 Then $vWebView2 = $vWebView2[2]
+    $vWebView2 = __WV2_ArrayElement($vWebView2, 2)
     If Not IsPtr($vWebView2) Or $vWebView2 = 0 Then Return SetError(1, 0, False)
 
-    If Not _WebView2_EnsureNavigationEvent($vWebView2) Then Return SetError(2, 0, False)
+    ; Wait (the completion of the instance is reset by Navigate/NavigateToString, never here)
+    If Not _WebView2_EnsureNavigationEvent($vWebView2) Then Return SetError(2, @extended, False)
 
-    ; Wait (the flag is reset by Navigate/NavigateToString, never here)
-    If Not _WV2CB_WaitForNavigationComplete($iTimeout) Then Return SetError(3, 0, False)
-    If Not $__g_bWV2_NavigationSuccess Then Return SetError(4, 0, False)
-    Return True
-EndFunc
+    ; A plain Return would set @error back: 3 and 4 come from the wait
+    Local $bCompleted = _WV2EV_WaitForNavigation($vWebView2, $iTimeout)
+    Return SetError(@error, @extended, $bCompleted)
+EndFunc   ; ==> _WebView2_WaitForNavigation
 
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _WebView2_NavigateAndWait
@@ -491,35 +551,6 @@ Func _WebView2_NavigateAndWait($vWebView2, $sUrl, $iTimeout = 30000)
     Return True
 EndFunc
 
-; ===============================================================================================================================
-; Internal: register the shared navigation event handler once per WebView2 instance
-; ===============================================================================================================================
-Func _WebView2_EnsureNavigationEvent($pWebView2)
-    ; Already registered on this instance (a second add_ would fire the event twice)
-    If $__g_pWV2_NavigationEventOn = $pWebView2 Then Return True
-
-    Local $pHandler = _WV2CB_CreateNavigationCompletedHandler()
-    If $pHandler = 0 Then Return SetError(2, 0, False)
-
-    ; Get VTable
-    Local $tVTable = DllStructCreate("ptr", $pWebView2)
-    Local $pVTable = DllStructGetData($tVTable, 1)
-    Local $tMethods = DllStructCreate("ptr[61]", $pVTable)
-
-    ; add_NavigationCompleted is at index 15
-    Local $pAddHandler = DllStructGetData($tMethods, 1, 16)
-
-    ; Call add_NavigationCompleted(handler, token*)
-    Local $tToken = DllStructCreate("int64")
-    Local $aResult = DllCallAddress("long", $pAddHandler, "ptr", $pWebView2, "ptr", $pHandler, "struct*", $tToken)
-    If @error Or $aResult[0] <> $WV2_S_OK Then
-        Return SetError(3, $aResult[0], False)
-    EndIf
-
-    $__g_pWV2_NavigationEventOn = $pWebView2
-    Return True
-EndFunc
-
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _WebView2_GetSource
 ; Description ...: Get the current URL
@@ -531,7 +562,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WebView2_GetSource($pWebView2)
     ; Handle array input
-    If IsArray($pWebView2) Then $pWebView2 = $pWebView2[2]
+    $pWebView2 = __WV2_ArrayElement($pWebView2, 2)
     If $pWebView2 = 0 Then Return SetError(1, 0, "")
 
     ; Get VTable
@@ -565,7 +596,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WebView2_GetTitle($pWebView2)
     ; Handle array input
-    If IsArray($pWebView2) Then $pWebView2 = $pWebView2[2]
+    $pWebView2 = __WV2_ArrayElement($pWebView2, 2)
     If $pWebView2 = 0 Then Return SetError(1, 0, "")
 
     ; Get VTable
@@ -606,7 +637,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WebView2_GetVersion($vWebView2)
     ; Accept the _WebView2_Create array (index [0] holds the environment) or a raw pointer
-    If IsArray($vWebView2) Then $vWebView2 = $vWebView2[0]
+    $vWebView2 = __WV2_ArrayElement($vWebView2, 0)
     If $vWebView2 = 0 Then Return SetError(1, 0, "")
 
     ; Get VTable
@@ -640,7 +671,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WebView2_GoBack($pWebView2)
     ; Handle array input
-    If IsArray($pWebView2) Then $pWebView2 = $pWebView2[2]
+    $pWebView2 = __WV2_ArrayElement($pWebView2, 2)
     If $pWebView2 = 0 Then Return SetError(1, 0, False)
 
     ; Get VTable
@@ -671,7 +702,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WebView2_GoForward($pWebView2)
     ; Handle array input
-    If IsArray($pWebView2) Then $pWebView2 = $pWebView2[2]
+    $pWebView2 = __WV2_ArrayElement($pWebView2, 2)
     If $pWebView2 = 0 Then Return SetError(1, 0, False)
 
     ; Get VTable
@@ -702,7 +733,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WebView2_Reload($pWebView2)
     ; Handle array input
-    If IsArray($pWebView2) Then $pWebView2 = $pWebView2[2]
+    $pWebView2 = __WV2_ArrayElement($pWebView2, 2)
     If $pWebView2 = 0 Then Return SetError(1, 0, False)
 
     ; Get VTable
@@ -733,7 +764,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WebView2_Stop($pWebView2)
     ; Handle array input
-    If IsArray($pWebView2) Then $pWebView2 = $pWebView2[2]
+    $pWebView2 = __WV2_ArrayElement($pWebView2, 2)
     If $pWebView2 = 0 Then Return SetError(1, 0, False)
 
     ; Get VTable
@@ -764,7 +795,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WebView2_OpenDevTools($pWebView2)
     ; Handle array input
-    If IsArray($pWebView2) Then $pWebView2 = $pWebView2[2]
+    $pWebView2 = __WV2_ArrayElement($pWebView2, 2)
     If $pWebView2 = 0 Then Return SetError(1, 0, False)
 
     ; Get VTable
@@ -797,7 +828,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WebView2_PostMessage($pWebView2, $sMessage, $bAsJson = False)
     ; Handle array input
-    If IsArray($pWebView2) Then $pWebView2 = $pWebView2[2]
+    $pWebView2 = __WV2_ArrayElement($pWebView2, 2)
     If $pWebView2 = 0 Then Return SetError(1, 0, False)
 
     ; Get VTable
@@ -835,7 +866,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WebView2_SetZoomFactor($pController, $nZoomFactor)
     ; Handle array input
-    If IsArray($pController) Then $pController = $pController[1]
+    $pController = __WV2_ArrayElement($pController, 1)
     If $pController = 0 Then Return SetError(1, 0, False)
 
     ; Get VTable
@@ -866,7 +897,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WebView2_GetZoomFactor($pController)
     ; Handle array input
-    If IsArray($pController) Then $pController = $pController[1]
+    $pController = __WV2_ArrayElement($pController, 1)
     If $pController = 0 Then Return SetError(1, 0, 0)
 
     ; Get VTable
@@ -907,7 +938,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WebView2_SetFocus($pController, $sReason = "programmatic")
     ; Handle array input
-    If IsArray($pController) Then $pController = $pController[1]
+    $pController = __WV2_ArrayElement($pController, 1)
     If $pController = 0 Then Return SetError(1, 0, False)
 
     ; COREWEBVIEW2_MOVE_FOCUS_REASON: programmatic=0, next=1, previous=2
@@ -944,14 +975,19 @@ EndFunc
 ; Parameters ....: $pController - Pointer to ICoreWebView2Controller or array from _WebView2_Create
 ;                  $iLeft, $iTop, $iWidth, $iHeight - New bounds
 ; Return values .: Success - True
-;                  Failure - False and sets @error
+;                  Failure - False and sets @error:
+;                            1 - No controller
+;                            2 - The controller refused (@extended = HRESULT)
 ; Author ........: Ralle1976
 ; ===============================================================================================================================
 Func _WebView2_SetBounds($pController, $iLeft, $iTop, $iWidth, $iHeight)
     ; Handle array input
-    If IsArray($pController) Then $pController = $pController[1]
-    Return _WebView2_SetBoundsInternal($pController, $iLeft, $iTop, $iWidth, $iHeight)
-EndFunc
+    $pController = __WV2_ArrayElement($pController, 1)
+
+    ; A plain Return would set @error back
+    Local $bSet = _WebView2_SetBoundsInternal($pController, $iLeft, $iTop, $iWidth, $iHeight)
+    Return SetError(@error, @extended, $bSet)
+EndFunc   ; ==> _WebView2_SetBounds
 
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _WebView2_Close
@@ -964,7 +1000,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WebView2_Close($pController)
     ; Handle array input
-    If IsArray($pController) Then $pController = $pController[1]
+    $pController = __WV2_ArrayElement($pController, 1)
     If $pController = 0 Then Return SetError(1, 0, False)
 
     ; Get VTable
@@ -981,39 +1017,61 @@ Func _WebView2_Close($pController)
         Return SetError(2, $aResult[0], False)
     EndIf
 
+    ; Closing detaches nothing: the events stay on the closed control. What goes
+    ; is its row, so that a pointer the runtime hands out again is not taken for it
+    For $i = 1 To $__g_aWV2_Instances[0][0]
+        If $__g_aWV2_Instances[$i][2] = $pController Then
+            _WV2EV_Forget($__g_aWV2_Instances[$i][3])
+            ExitLoop
+        EndIf
+    Next
+
     Return True
-EndFunc
+EndFunc   ; ==> _WebView2_Close
 
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _WebView2_SetMessageCallback
 ; Description ...: Register the AutoIt function that receives messages posted from
 ;                  JavaScript (window.chrome.webview.postMessage)
-; Syntax ........: _WebView2_SetMessageCallback($pWebView2, $fCallback)
+; Syntax ........: _WebView2_SetMessageCallback($pWebView2, $vCallback)
 ; Parameters ....: $pWebView2 - Pointer to ICoreWebView2 or array from _WebView2_Create
-;                  $fCallback - Callback function name: Func($sMessage). The message is the
-;                               string the page posted, or the JSON form for JSON posts.
+;                  $vCallback - The callback: Func($sMessage), as the name of the function
+;                               or a reference to it. The message is the string the page
+;                               posted, or the JSON form for JSON posts. False or "" removes
+;                               the callback.
 ; Return values .: Success - True
-;                  Failure - False and sets @error
+;                  Failure - False and sets @error:
+;                            1 - Invalid input (no WebView2, or no defined function)
+;                            2 - Event registration failed (@extended = HRESULT of the
+;                                runtime, or the error of DllCall when the call itself failed)
 ; Author ........: Ralle1976
 ; Remarks .......: Works without the helper DLL: registers the AutoIt-native
 ;                  ICoreWebView2WebMessageReceivedEventHandler once per WebView2 instance
 ;                  (the helper-DLL handler only posts a window message and can never call
-;                  an AutoIt callback). Every message is also queued, so
+;                  an AutoIt callback). The callback belongs to the instance it is set
+;                  on: a second instance gets its own and is called only for the messages
+;                  of its own page. Every message is also queued for its instance, so
 ;                  _WebView2_PollWebMessage can drain it independently. Register a
 ;                  callback OR poll - doing both receives each message twice.
 ; ===============================================================================================================================
-Func _WebView2_SetMessageCallback($pWebView2, $fCallback)
-    ; Handle array input
-    If IsArray($pWebView2) Then $pWebView2 = $pWebView2[2]
-    If $pWebView2 = 0 Then Return SetError(1, 0, False)
+Func _WebView2_SetMessageCallback($vWebView2, $vCallback)
+    ; Accept both the _WebView2_Create array and a raw ICoreWebView2 pointer
+    $vWebView2 = __WV2_ArrayElement($vWebView2, 2)
+    ; Only a pointer or a number can name an instance: "= 0" alone lets a numeric text through
+    If Not (IsPtr($vWebView2) Or IsNumber($vWebView2)) Or $vWebView2 = 0 Then Return SetError(1, 0, False)
 
-    ; Store callback
-    $__g_fWV2_OnWebMessageReceived = $fCallback
+    ; Validate before touching the instance: a refused call must change nothing
+    If IsBool($vCallback) Then
+        If $vCallback Then Return SetError(1, 0, False)
+        $vCallback = ""
+    EndIf
+    If Not _WV2EV_IsCallback($vCallback) Then Return SetError(1, 0, False)
 
-    ; Register the AutoIt-native WebMessageReceived event handler on this instance
-    If Not _WebView2_EnsureWebMessageEvent($pWebView2) Then Return SetError(2, 0, False)
+    ; The event first: a failed registration leaves the callback of the instance as it was
+    If Not _WebView2_EnsureWebMessageEvent($vWebView2) Then Return SetError(2, @extended, False)
+    _WV2EV_SetMessageCallback($vWebView2, $vCallback)
     Return True
-EndFunc
+EndFunc   ; ==> _WebView2_SetMessageCallback
 
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _WebView2_PollWebMessage
@@ -1024,20 +1082,22 @@ EndFunc
 ; Return values .: Success - The message: the string the page posted, or the JSON form
 ;                            for JSON posts
 ;                  Failure - Empty string and sets @error:
-;                            1 - No message pending (or invalid input)
-;                            2 - Event registration failed
+;                            1 - Invalid input, or no message of this instance is pending
+;                            2 - Event registration failed (@extended = HRESULT of the
+;                                runtime, or the error of DllCall when the call itself failed)
 ; Author ........: Ralle1976
 ; Remarks .......: Pumps Windows messages so the WebMessageReceived event fires even in
-;                  scripts without a GUI message loop, then pops the oldest queued
-;                  message. Messages are queued at most 64 deep (older ones are dropped
-;                  when a page posts faster than you poll).
+;                  scripts without a GUI message loop, then pops the oldest message the
+;                  page of this instance posted. The queue belongs to the instance, a
+;                  second instance has its own. It holds at most 64 messages (older ones
+;                  are dropped when a page posts faster than you poll).
 ; ===============================================================================================================================
 Func _WebView2_PollWebMessage($vWebView2)
     ; Accept both the _WebView2_Create array and a raw ICoreWebView2 pointer
-    If IsArray($vWebView2) And UBound($vWebView2) >= 3 Then $vWebView2 = $vWebView2[2]
+    $vWebView2 = __WV2_ArrayElement($vWebView2, 2)
     If Not IsPtr($vWebView2) Or $vWebView2 = 0 Then Return SetError(1, 0, "")
 
-    If Not _WebView2_EnsureWebMessageEvent($vWebView2) Then Return SetError(2, 0, "")
+    If Not _WebView2_EnsureWebMessageEvent($vWebView2) Then Return SetError(2, @extended, "")
 
     ; Pump pending messages so the COM event handler can fire on the UI thread
     Local $tMSG = DllStructCreate("hwnd hWnd;uint message;wparam wParam;lparam lParam;dword time;int pt[2]")
@@ -1046,65 +1106,49 @@ Func _WebView2_PollWebMessage($vWebView2)
         _WV2CB_DispatchMessage($tMSG)
     WEnd
 
-    If $__g_iWV2_WebMessageCount <= 0 Then Return SetError(1, 0, "")
-    Local $sMessage = $__g_aWV2_WebMessages[0]
-    _WV2CB_ShiftWebMessageQueue()
-    Return $sMessage
-EndFunc
-
-; ===============================================================================================================================
-; Internal: register the shared WebMessageReceived event handler once per WebView2 instance
-; ===============================================================================================================================
-Func _WebView2_EnsureWebMessageEvent($pWebView2)
-    ; Already registered on this instance (a second add_ would fire the event twice)
-    If $__g_pWV2_WebMessageEventOn = $pWebView2 Then Return True
-
-    Local $pHandler = _WV2CB_CreateWebMessageReceivedHandler()
-    If $pHandler = 0 Then Return SetError(2, 0, False)
-
-    ; Get VTable
-    Local $tVTable = DllStructCreate("ptr", $pWebView2)
-    Local $pVTable = DllStructGetData($tVTable, 1)
-    Local $tMethods = DllStructCreate("ptr[61]", $pVTable)
-
-    ; add_WebMessageReceived is at index 34
-    Local $pAddHandler = DllStructGetData($tMethods, 1, 35)
-
-    ; Call add_WebMessageReceived(handler, token*)
-    Local $tToken = DllStructCreate("int64")
-    Local $aResult = DllCallAddress("long", $pAddHandler, "ptr", $pWebView2, "ptr", $pHandler, "struct*", $tToken)
-    If @error Or $aResult[0] <> $WV2_S_OK Then
-        Return SetError(3, $aResult[0], False)
-    EndIf
-
-    $__g_pWV2_WebMessageEventOn = $pWebView2
-    Return True
-EndFunc
+    ; A plain Return would set @error back: 1 for an empty queue comes from the queue
+    Local $sMessage = _WV2EV_PollMessage($vWebView2)
+    Return SetError(@error, @extended, $sMessage)
+EndFunc   ; ==> _WebView2_PollWebMessage
 
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _WebView2_SetNavigationCallback
 ; Description ...: Set callback for navigation completed events
-; Syntax ........: _WebView2_SetNavigationCallback($pWebView2, $fCallback)
+; Syntax ........: _WebView2_SetNavigationCallback($pWebView2, $vCallback)
 ; Parameters ....: $pWebView2 - Pointer to ICoreWebView2 or array from _WebView2_Create
-;                  $fCallback - Callback function: Func($bSuccess)
+;                  $vCallback - The callback: Func($bSuccess), as the name of the function
+;                               or a reference to it, called when a navigation of this
+;                               instance completed. False or "" removes the callback.
 ; Return values .: Success - True
-;                  Failure - False and sets @error
+;                  Failure - False and sets @error:
+;                            1 - Invalid input (no WebView2, or no defined function)
+;                            2 - Event registration failed (@extended = HRESULT of the
+;                                runtime, or the error of DllCall when the call itself failed)
 ; Author ........: Ralle1976
+; Remarks .......: Registers the AutoIt-native NavigationCompleted event handler once per
+;                  WebView2 instance (the helper-DLL handler only posts a window message
+;                  and can never call an AutoIt callback). The callback belongs to the
+;                  instance it is set on: a navigation of a second instance does not
+;                  call it.
 ; ===============================================================================================================================
-Func _WebView2_SetNavigationCallback($pWebView2, $fCallback)
-    ; Handle array input
-    If IsArray($pWebView2) Then $pWebView2 = $pWebView2[2]
-    If $pWebView2 = 0 Then Return SetError(1, 0, False)
+Func _WebView2_SetNavigationCallback($vWebView2, $vCallback)
+    ; Accept both the _WebView2_Create array and a raw ICoreWebView2 pointer
+    $vWebView2 = __WV2_ArrayElement($vWebView2, 2)
+    ; Only a pointer or a number can name an instance: "= 0" alone lets a numeric text through
+    If Not (IsPtr($vWebView2) Or IsNumber($vWebView2)) Or $vWebView2 = 0 Then Return SetError(1, 0, False)
 
-    ; Store callback
-    $__g_fWV2_OnNavigationCompleted = $fCallback
+    ; Validate before touching the instance: a refused call must change nothing
+    If IsBool($vCallback) Then
+        If $vCallback Then Return SetError(1, 0, False)
+        $vCallback = ""
+    EndIf
+    If Not _WV2EV_IsCallback($vCallback) Then Return SetError(1, 0, False)
 
-    ; Register the AutoIt-native NavigationCompleted event handler on this instance
-    ; (the helper-DLL handler cannot call AutoIt callbacks - it only posts WM_WV2_
-    ; NAVIGATION_COMPLETED to a window; a function name is not a valid HWND)
-    If Not _WebView2_EnsureNavigationEvent($pWebView2) Then Return SetError(2, 0, False)
+    ; The event first: a failed registration leaves the callback of the instance as it was
+    If Not _WebView2_EnsureNavigationEvent($vWebView2) Then Return SetError(2, @extended, False)
+    _WV2EV_SetNavigationCallback($vWebView2, $vCallback)
     Return True
-EndFunc
+EndFunc   ; ==> _WebView2_SetNavigationCallback
 
 ; ===============================================================================================================================
 ; Internal Helper Functions

@@ -8,16 +8,26 @@ Practical code examples for common WebView2 use cases.
 
 ### Verify Your Installation (Live Smoke)
 
-Non-interactive: renders a demo page, proves the JavaScript bridge in both
-directions, checks `_WebView2_SetFocus` (via `document.hasFocus()`),
+Non-interactive: checks that a data folder below a file is refused at once, that a
+creation the runtime refuses answers with the HRESULT of the runtime at once, renders a
+demo page, proves the JavaScript bridge in
+both directions, checks `_WebView2_SetFocus` (via `document.hasFocus()`),
 `_WebView2_GetVersion`, captures PNG/JPEG and writes `report.txt` plus
 screenshots into an output directory. `Exit 0` only when every check passed.
+It runs on the x86 interpreter too; `/nohelper` repeats every check without
+`WebView2Helper.dll`.
 
 ```bash
 AutoIt3_x64.exe Examples\Example_LiveSmoke.au3 C:\my-smoke-output
 ```
 
-![Live smoke proof](assets/livesmoke-proof.png)
+Rendered proof from an actual run (Runtime 158.0.4370.61, x64, helper DLL on):
+
+![Live smoke proof](../assets/livesmoke-proof.png)
+
+The page lists the twelve checks that ran before the capture; the console output and
+`report.txt` list all 16, among them the four checks of the capture itself (PNG, JPEG
+and their magic bytes).
 
 ---
 
@@ -221,8 +231,8 @@ A complete runnable demo with its own proof is
 AutoIt3_x64.exe Examples\Example_PageInteraction.au3 /proof C:\my-page-output
 ```
 
-It fills a registration form, reads it back and runs 119 checks on one page — value,
-events, refused values, a late answer, a blocked page — and writes `report.txt` and
+It fills a registration form, reads it back and runs 121 checks — value, events, refused
+values, a late answer, a blocked page, two on the picture — and writes `report.txt` and
 `pageinteraction.png`. `Exit 0` only when every check passed.
 
 ---
@@ -262,6 +272,10 @@ AutoIt3_x64.exe Examples\Example_ScriptDialogs.au3 /proof C:\my-dialog-output
 It writes `report.txt` and `scriptdialogs.png` and runs 51 live checks — dismiss, accept,
 per-dialog decision, a hostile message, a dialog during a wait. `Exit 0` only when every
 check passed.
+
+![Script dialogs proof](../assets/scriptdialogs-proof.png)
+
+It is taken before the two checks of the capture itself, so it counts 49 of the 51.
 
 ---
 
@@ -424,6 +438,36 @@ WEnd
 _WebView2_Close($aWebView1)
 _WebView2_Close($aWebView2)
 ```
+
+Each `_WebView2_Create()` returns its own array, and the UDF keeps its events, callbacks
+and queues per instance — switching between the two does not make a callback fire twice:
+
+| Belongs to the instance | Consequence |
+|-------------------------|-------------|
+| The navigation callback and the completion flag of a navigation | `_WebView2_WaitForNavigation()` waits for the instance it is given; each instance can call a function of its own |
+| The message callback and the message queue | `_WebView2_PollWebMessage()` returns the messages of the instance it is given; each instance can call a function of its own |
+| The script dialog event | A dialog of one control reaches the host exactly once |
+
+One thing belongs to the whole process: the dialog policy of
+`_WebView2_SetScriptDialogCallback()`. The last policy set wins for every instance, and
+its callback receives the kind, message, address and default text of a dialog — not the
+instance that showed it.
+
+A runnable round with both controls — navigate, post a message from each, open a dialog
+from each, navigate again — is [Examples/Example_TwoInstances.au3](../../Examples/Example_TwoInstances.au3).
+It loads one page into each control and counts what the host received:
+
+```bash
+AutoIt3_x64.exe Examples\Example_TwoInstances.au3 /proof C:\my-two-output
+```
+
+It writes `report.txt` and `twoinstances.png` and runs 82 live checks on the x86 and the
+x64 interpreter; `/nohelper` repeats the round without `WebView2Helper.dll` and adds one
+check (83). `Exit 0` only when every check passed.
+
+![Two instances proof](../assets/twoinstances-proof.png)
+
+It is taken before the two checks of the capture itself, so it counts 80 of the 82.
 
 ---
 

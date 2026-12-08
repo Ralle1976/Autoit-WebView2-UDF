@@ -48,15 +48,22 @@ Solutions for common WebView2 UDF issues.
   `CreateCoreWebView2Controller failed: 0x802A000C`
 
 **Cause:**
-- The fallback controller path (without the helper DLL) is not able to attach
-  the WebView2 controller to the host window in all environments.
+- Before the fix in the CHANGELOG: on x64, the AutoIt completed handlers of the
+  helper-free path did not keep the environment and the controller, and the runtime
+  released the environment when the callback returned. The handlers now hold a
+  reference of their own. Measured without the helper DLL on x64 and x86 with
+  `Example_TwoInstances.au3 /nohelper /proof` (83 checks each, Runtime 158.0.4370.61,
+  one machine).
 
 **Solution:**
-- Keep `WebView2Helper.dll` (plus the `WebView2Helper_x86/_x64.dll` variants)
-  next to `WebView2Loader.dll` — the `bin\extract_dll.bat` script extracts
-  all of them. Navigation wait (`_WebView2_WaitForNavigation`,
-  `_WebView2_NavigateAndWait`) and `_WebView2_CapturePreview` work through
-  the AutoIt-native handlers regardless of the helper DLL.
+- If the line still appears on your machine, keep `WebView2Helper.dll` (plus the
+  `WebView2Helper_x86/_x64.dll` variants) next to `WebView2Loader.dll` — the
+  `bin\extract_dll.bat` script extracts all of them. Navigation wait
+  (`_WebView2_WaitForNavigation`, `_WebView2_NavigateAndWait`) and
+  `_WebView2_CapturePreview` work through the AutoIt-native handlers regardless of the
+  helper DLL.
+- To run a script without the helper DLL on purpose, set `$WV2_USE_HELPER_DLL = False`
+  after the include and before the first `_WebView2_Create()`.
 
 ---
 
@@ -115,36 +122,32 @@ Solutions for common WebView2 UDF issues.
 
 ---
 
-### Controller creation timeout (Error 4)
+### Error 3 or 4 from `_WebView2_Create()`
 
 **Symptoms:**
-- `@error = 4` when calling `_WebView2_Create()`
-- "Controller creation timed out"
-
-**Causes:**
-- Callback issues
-- COM initialization problems
-- System resource issues
+- `@error = 3` (environment) or `4` (controller) from `_WebView2_Create()`
+- `@extended = 2`: the step did not answer within 60 seconds
+- Any other `@extended`: a small number (1, 3, 4, 5) names a step of the UDF that
+  failed; anything else is the HRESULT of the runtime
 
 **Solutions:**
 
-1. **Ensure all includes are present:**
-   ```autoit
-   #include "Include\WebView2_Native.au3"
-   #include "Include\WebView2_Callbacks.au3"
-   #include "Include\WebView2_COM.au3"
-   ```
+1. **A user data folder that is a file or lies below one** is refused with `@error = 7`
+   before the runtime starts. Any other folder the runtime cannot use answers its HRESULT
+   at once. Use a folder the user can write to; the next creation works without
+   restarting the script.
 
-2. **Check for COM conflicts:**
-   ```autoit
-   ; Add at script start
-   ObjCreate("WScript.Shell")  ; Test COM
-   If @error Then MsgBox(16, "Error", "COM not working")
-   ```
+2. **`@extended = 2` on a busy machine:** each step waits 60 seconds, and under full
+   load the runtime needed up to 21 seconds for one step (measured). Close what keeps
+   the processor busy.
 
-3. **Increase timeout** (if supported in your UDF version)
+3. **An older `WebView2Helper.dll` in the search path:** versions before this one
+   reported the result on `WM_USER+100`, which the UDF does not read. A creation still
+   worked, a refused one ended as a timeout. Use the DLL from `bin/` of this version
+   that matches the interpreter (`WebView2Helper_x64.dll` or `WebView2Helper_x86.dll`).
 
-4. **Restart computer** - clears any stuck COM objects
+4. **`@error = 6`:** the script called `_WebView2_Create()` from inside a WebView2
+   callback while another creation was waiting. Create instances one after the other.
 
 ---
 

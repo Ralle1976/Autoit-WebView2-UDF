@@ -19,7 +19,7 @@ All notable changes to the WebView2 UDF are documented here.
   and a value the browser did not take as given. The value travels as a JSON string
   literal, so it needs no escaping.
 - `Examples/Example_PageInteraction.au3`: runnable demo that fills a registration form
-  and reads it back. Run it with `/proof` for a self-verifying run (119 checks on one
+  and reads it back. Run it with `/proof` for a self-verifying run (121 checks on one
   page; exit code 0 only when every check passed).
 - `tests/lib/page-interaction-tests.js`, `page-rules-tests.js`, `page-text-tests.js`:
   offline tests that run the page scripts of `WebView2_Dom.au3` against a fake document.
@@ -81,6 +81,40 @@ All notable changes to the WebView2 UDF are documented here.
 - `tests/au3/DialogSelfTest.au3`: self-test of the decision rules, the argument
   pass-through and the refused inputs, without a browser.
 - `docs/assets/scriptdialogs-proof.png`: rendered proof of the three policies.
+- `Examples/Example_TwoInstances.au3`: two WebView2 controls in one window and one
+  process. The left one acts (navigates, posts a message, opens a dialog), the right one
+  shows what the host received — one callback each. `/proof <directory>` writes
+  `report.txt` and `twoinstances.png` (82 checks live, x64 and x86); `/nohelper` runs the
+  same round without `WebView2Helper.dll` and adds one check (83).
+- `$WV2_USE_HELPER_DLL = False` (set before the first `_WebView2_Create()`): keeps the
+  UDF from loading `WebView2Helper.dll`, so the AutoIt-native path can be run on a
+  machine that has the DLL.
+- `Include/WebView2_Events.au3`: the table that remembers which shared event handler is
+  registered on which instance (included by `WebView2_Native.au3`).
+- `Include/WebView2_CreateHandlers.au3`: the completed handlers of the environment and
+  the controller, moved out of `WebView2_Callbacks.au3` without a changed line.
+- `Include/WebView2_Notify.au3`: the window on which the handlers of
+  `WebView2Helper.dll` report how a creation ended (included by `WebView2_Native.au3`).
+- `Include/WebView2_UserDataFolder.au3`: the look at the user data folder that comes
+  before a creation starts the runtime (included by `WebView2_Native.au3`).
+- `tests/au3/RegistrySelfTest.au3`: self-test of the event table, without a browser.
+- `docs/assets/twoinstances-proof.png`: rendered proof of the two-instance round.
+- `Examples/includes/TwoInstances_OwnCallbacks.au3`: the two-instance example also runs
+  its round with a callback function of its own for each control.
+- `$WV2_CREATE_TIMEOUT` (60000): how long `_WebView2_Create()` waits for each of its
+  two steps, the environment and the controller. Fifteen seconds were not enough on a
+  machine under full load.
+- `_WebView2_SetMessageCallback` and `_WebView2_SetNavigationCallback` take the callback
+  as a function reference as well as by name. `True`, which no event callback can use,
+  is refused with error 1.
+- `docs/assets/livesmoke-proof.png`: rendered proof of the live smoke test.
+- Six more self-tests without a browser. Fakes stand in for the environment, the
+  controller and the WebView2 (`tests/au3/FakeComKit.au3`, `FakeInstanceKit.au3`):
+  `ArgumentSelfTest.au3` (the instance argument of 36 public functions),
+  `BoundsSelfTest.au3`, `CaptureSelfTest.au3` (the stream of a capture),
+  `CreationSelfTest.au3` (the helper protocol and the guards of a creation),
+  `InstanceSelfTest.au3` and `MessageQueueSelfTest.au3` (what belongs to one
+  instance). Ten self-tests in all; `scripts/run_checks.py` finds each of them.
 
 ### Fixed
 
@@ -98,8 +132,93 @@ All notable changes to the WebView2 UDF are documented here.
   review of the README).
 - README/INSTALL/wiki FAQ listed Windows 7/8.1 as supported although Microsoft
   has ended WebView2 Runtime support for them; the docs now say so explicitly.
+- `tests/run-tests.js` counted a group that failed twice, so one failing group read as
+  two. `scripts/check_protocol.py` read the message ids of the helper only as
+  `WM_USER + n` and reported all five as different once the DLL posted on `WM_APP`; it
+  compares the values now.
 - `Example_LiveSmoke.au3` accessed the WebView2 array via subscript in a
   failure path where creation had returned a scalar 0.
+- A second call of `_WebView2_SetNavigationCallback`, `_WebView2_SetMessageCallback` or
+  `_WebView2_SetScriptDialogCallback` for the same instance registered the shared event
+  again, so one navigation, message or dialog was reported twice or three times and
+  `_WebView2_PollWebMessage` returned one message more than once. The event is now
+  registered once per instance, and `_WebView2_Close()` forgets the instance.
+- `_WebView2_Create()` cleared the message queue and the flags of the instances that
+  existed already, so a message that waited was lost. It now resets only the creation
+  that starts.
+- Without `WebView2Helper.dll`, `_WebView2_Create()` failed on x64: the AutoIt completed
+  handlers did not keep the environment and the controller, and the runtime released the
+  environment when the callback returned. The handlers now hold a reference of their own;
+  `Example_TwoInstances.au3 /nohelper /proof` passes on x64 and x86 (83 checks each).
+- Navigation completion, the navigation and message callbacks and the message queue
+  were kept once per process. With two controls a wait ended on the navigation of the
+  other one, `_WebView2_PollWebMessage()` could return the message of the other page,
+  and a new control was not called back at all: `Example_TwoInstances.au3 /proof`
+  failed three checks on both interpreters. They belong to the instance now
+  (`Include/WebView2_Events.au3`), the script dialog event too. The dialog policy of
+  `_WebView2_SetScriptDialogCallback()` stays shared on purpose: the last call wins.
+- Every public function refused a missing instance with error 1, but an array that was
+  too short or had two dimensions ended in a fatal AutoIt error in most of them. The
+  instance argument is now read through one helper (`__WV2_ArrayElement`), and a
+  damaged array is refused like a missing one.
+- `_WebView2_Create()` gave up after 15 seconds per step. On a machine under full load
+  the runtime needs up to 21 seconds for one, so two of six attempts failed (measured
+  with 16 busy loops on the x64 interpreter). Each step now waits 60 seconds
+  (`$WV2_CREATE_TIMEOUT`); the same series passes six of six.
+- `_WebView2_Create()` reported an environment or controller that the runtime refused
+  (a user data folder that cannot be used, for example) as a timeout after the whole
+  wait. It answers error 3 or 4 at once now, with the HRESULT of the runtime in
+  `@extended`; `@extended = 2` still means a timeout.
+- The shipped `WebView2Helper.dll` reported the result of a creation on `WM_USER+100`
+  while the UDF reads `WM_APP+100`. A creation still worked through the polling of the
+  UDF, a refused one ended as a timeout. The DLL posts on `WM_APP+100` (built again for
+  x64 and x86) and guards its state with a critical section. `scripts/check_protocol.py`
+  fails as long as a DLL in `bin/` does not carry the message IDs of the source, which
+  is what shipped here.
+- With that DLL a refused creation still ended as a timeout at times, once in the live
+  runs of this version: AutoIt delivers window messages itself, in `Sleep()` and between
+  its own statements, so the report to the window of the script was gone before the
+  wait of the UDF read it. The handlers of the DLL report on a window of the UDF now,
+  whose window procedure keeps the result whoever delivers the message. A success never
+  depended on the message. `tests/au3/CreationSelfTest.au3` fails five checks without
+  the window and passes with it, on x64 and x86.
+- A user data folder that is a file or lies below one is refused with error 7 before the
+  runtime is started (`Include/WebView2_UserDataFolder.au3`). The runtime took the
+  environment for such a folder, started a browser process for it and refused the
+  controller; the refusal reached the UDF in most runs after about 0.4 seconds, but in
+  three live runs of this version that process never answered: the creation ended with
+  error 4 and `@extended = 2` after the timeout and the process stayed. Every other
+  folder goes to the runtime as before. `Examples/Example_LiveSmoke.au3` checks the
+  folder below a file and a creation the runtime refuses, for a parent window that is no
+  window.
+- What the UDF kept for a controller was not cleared before it asked the runtime for
+  one: the late answer of an earlier creation, delivered while the environment of the
+  next was created, was taken for the new controller. It is cleared before the call now
+  (`_WV2CB_FenceControllerState()` in `Include/WebView2_CreateHandlers.au3`);
+  `tests/au3/CreationSelfTest.au3` fails two checks with an empty fence and one without
+  the call, on x64 and x86. Two gaps stay: what the helper DLL keeps itself for such an
+  answer is not put away with it, and an answer that arrives during the wait of the next
+  creation is still not told apart.
+- `_WebView2_Create()` called a second time from inside a WebView2 callback while the
+  first creation was waiting was handed the pointers of the first. It answers error 6
+  now; create instances one after the other.
+- `_WebView2_CapturePreview()` released the captured stream twice — the
+  `ObjCreateInterface` wrapper released the reference it took over, and the function
+  released it again — and crashed the x86 interpreter. The stream is released once,
+  through its vtable.
+- `_WebView2_WaitForNavigation`, `_WebView2_PollWebMessage` and `_WebView2_SetBounds`
+  returned their result on a failure path without `SetError`, so the caller read
+  `@error = 0`. `_WebView2Runtime_CheckAndPromptInstall()` reported a failed download
+  as 1 and a failed installation as 2 — the numbers of
+  `_WebView2Runtime_DownloadAndInstall()` — where its header promises 2 and 3. All four
+  report the documented error now.
+- `Example_ScriptInjection.au3 /proof` ended from inside its timer function and never
+  looked at the page: it captures its own picture now (`scriptinjection.png` into the
+  output directory) and fails when no picture was written. The injection and the
+  WebMessage example no longer show a message box in a `/proof` run, which nobody
+  could have clicked away.
+
+### Added
 
 - `_WebView2_WaitForNavigation($vWebView2 [, $iTimeout])`: wait synchronously
   until the current navigation completes. Returns the navigation success flag;
@@ -151,3 +270,6 @@ All notable changes to the WebView2 UDF are documented here.
 - `Examples/Example_CapturePreview.au3` now waits for the demo page to finish
   loading before reporting "rendered", closing the race where a fast click on
   "Capture PNG" captured the previous/blank page.
+- The proof pictures in `docs/assets/` show the count line of their run, and the
+  captions below them say what was measured. `Example_LiveSmoke.au3` ends `report.txt`
+  with a `RESULT:` line.

@@ -162,6 +162,8 @@ WEnd
 - `_WebView2_PollWebMessage` pumps Windows messages, so the COM event fires
   even while your script is busy in its own loop.
 - The queue holds up to 64 messages; when full, the oldest message is dropped.
+- The queue belongs to the instance: `_WebView2_PollWebMessage($aWebView)` returns
+  the messages of that control only, and so does a callback set on it.
 - Register a callback OR poll — doing both receives each message twice.
 
 ---

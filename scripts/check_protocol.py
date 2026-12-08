@@ -6,7 +6,8 @@ WebView2.h from the SDK package in bin/webview2.nupkg is the reference. The chec
 - window message IDs that differ between WebView2Helper.c and the UDF
 - DllCall signatures that differ from the exported helper functions
 - by-value struct arguments marshalled as a pointer (valid on x64, corrupts the stack on x86)
-- helper DLLs in bin/ whose architecture or exports differ from WebView2Helper.def
+- helper DLLs in bin/ whose architecture or exports differ from WebView2Helper.def, or that do
+  not carry the message IDs of WebView2Helper.c (built from another source)
 """
 
 from __future__ import annotations
@@ -35,9 +36,13 @@ UDF_ACCESS_RX = re.compile(r"DllStructGetData\(\s*(\$\w+)\s*,\s*1\s*,\s*(\d+)\s*
 UDF_CLAIM_RX = re.compile(r"(\w+) is at index (\d+)")
 C_ACCESS_RX = re.compile(r"\)\[(\d+)\]\)\(")
 C_COMMENT_RX = re.compile(r"/\*.*?\*/", re.S)
+C_LINE_COMMENT_RX = re.compile(r"//[^\n]*")
 C_CLAIM_RX = re.compile(r"(\w+) is at VTable index (\d+)")
 EXPORT_RX = re.compile(r"__declspec\(dllexport\)\s*(\w+\*?)\s+__stdcall\s+(\w+)\s*\(([^)]*)\)\s*\{")
 DLLCALL_RX = re.compile(r"DllCall\(\$__g_hWV2_HelperDll")
+C_ID_RX = re.compile(r"#define WM_WV2_(\w+)\s+\((\w+)\s*\+\s*(\d+)\)")
+UDF_ID_RX = re.compile(r"(?m)^[ \t]*Global Const \$WM_WV2_(\w+)\s*=\s*(\w+)\s*\+\s*(\d+)")
+WINDOW_MESSAGE_BASES = {"WM_USER": 0x400, "WM_APP": 0x8000}
 
 
 def read(path: Path) -> str:
@@ -127,18 +132,43 @@ def check_helper_vtables(interfaces: dict, c_text: str, findings: list[str]) -> 
     return checked
 
 
-def check_message_ids(c_text: str, udf_texts: list[str], findings: list[str]) -> int:
-    c_ids = dict(re.findall(r"#define WM_WV2_(\w+)\s+\(WM_USER \+ (\d+)\)", c_text))
-    udf_ids: dict[str, str] = {}
+def check_message_ids(c_text: str, udf_texts: list[str], findings: list[str]) -> tuple[int, list[int]]:
+    """Compare the message IDs of the helper source and of the UDF; return their count in C and their numeric values."""
+    # A define in a comment is no define, and one that comes last must not win over the real one
+    c_text = C_LINE_COMMENT_RX.sub("", C_COMMENT_RX.sub("", c_text))
+    c_ids = {name: (base, offset) for name, base, offset in C_ID_RX.findall(c_text)}
+    udf_ids: dict[str, tuple[str, str]] = {}
     for text in udf_texts:
-        udf_ids.update(re.findall(r"Global Const \$WM_WV2_(\w+)\s*=\s*0x8000 \+ (\d+)", text))
+        udf_ids.update({name: (base, offset) for name, base, offset in UDF_ID_RX.findall(text)})
+    values = []
     for name in sorted(c_ids.keys() | udf_ids.keys()):
-        if c_ids.get(name) != udf_ids.get(name):
+        c_id, udf_id = c_ids.get(name), udf_ids.get(name)
+        c_value = message_value(*c_id) if c_id else None
+        udf_value = message_value(*udf_id) if udf_id else None
+        # WM_APP + 100 in C and 0x8000 + 100 in the UDF are the same message.
+        # A value that cannot be computed on either side would compare equal to itself, so it is a finding.
+        if c_value is None or udf_value is None or c_value != udf_value:
             findings.append(
-                f"WM_WV2_{name} is WM_USER + {c_ids.get(name, '?')} in {rel(HELPER_C)}, "
-                f"0x8000 + {udf_ids.get(name, '?')} in the UDF"
+                f"WM_WV2_{name} is {' + '.join(c_id) if c_id else 'missing'} in {rel(HELPER_C)}, "
+                f"{' + '.join(udf_id) if udf_id else 'missing'} in the UDF, or its base is no number and no known name"
             )
-    return len(c_ids)
+        if c_value is not None:
+            values.append(c_value)
+    return len(c_ids), values
+
+
+def message_value(base: str, offset: str) -> int | None:
+    """Numeric value of '<base> + <offset>' as Windows computes it; None for a base that is no number and no known name."""
+    total = WINDOW_MESSAGE_BASES.get(base)
+    if total is None:
+        try:
+            total = int(base, 0)
+        except ValueError:
+            return None
+    try:
+        return total + int(offset)
+    except ValueError:
+        return None
 
 
 def check_dll_calls(c_text: str, udf_texts: list[str], findings: list[str]) -> tuple[int, list[str]]:
@@ -214,7 +244,7 @@ def pe_machine_and_exports(path: Path) -> tuple[str, list[str]]:
     return PE_MACHINES.get(machine, hex(machine)), export_names
 
 
-def check_helper_dlls(def_names: list[str], findings: list[str]) -> int:
+def check_helper_dlls(def_names: list[str], message_values: list[int], findings: list[str]) -> int:
     checked = 0
     for path in HELPER_DLLS:
         if not path.is_file():
@@ -229,6 +259,12 @@ def check_helper_dlls(def_names: list[str], findings: list[str]) -> int:
             missing = sorted(set(def_names) - set(export_names))
             extra = sorted(set(export_names) - set(def_names))
             findings.append(f"{rel(path)}: exports differ from WebView2Helper.def (missing {missing}, extra {extra})")
+        # The sources may agree and the DLL in bin/ may still be the one built before they did:
+        # a message ID is an immediate in the code of the DLL, as a little-endian dword
+        data = path.read_bytes()
+        missing_ids = [hex(value) for value in message_values if struct.pack("<I", value) not in data]
+        if missing_ids:
+            findings.append(f"{rel(path)}: does not carry the message ID(s) {missing_ids} of {rel(HELPER_C)}: built from another source?")
     return checked
 
 
@@ -243,9 +279,9 @@ def main() -> int:
 
     udf_sites = check_udf_vtables(interfaces, sdk_structs, findings)
     helper_sites = check_helper_vtables(interfaces, c_text, findings)
-    message_ids = check_message_ids(c_text, udf_texts, findings)
+    message_ids, message_values = check_message_ids(c_text, udf_texts, findings)
     dll_calls, def_names = check_dll_calls(c_text, udf_texts, findings)
-    dlls = check_helper_dlls(def_names, findings)
+    dlls = check_helper_dlls(def_names, message_values, findings)
 
     if findings:
         print(f"Protocol check FAILED with {len(findings)} finding(s):", file=sys.stderr)

@@ -37,7 +37,6 @@ function runNodeScript(relativePath, extraArgs = []) {
         cwd: ROOT,
         stdio: 'inherit'
     });
-    if (result.status !== 0) failed++;
     return result.status === 0;
 }
 

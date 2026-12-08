@@ -153,7 +153,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WebView2_AddScriptToExecuteOnDocumentCreated($vWebView2, $sJavaScript, $iTimeout = 5000)
     ; Accept the _WebView2_Create array or a raw ICoreWebView2 pointer
-    If IsArray($vWebView2) Then $vWebView2 = $vWebView2[2]
+    $vWebView2 = __WV2_ArrayElement($vWebView2, 2)
     If Not IsPtr($vWebView2) Or $vWebView2 = 0 Then Return SetError(1, 1, "")
     If $sJavaScript = "" Then Return SetError(1, 2, "")
 
@@ -201,7 +201,7 @@ EndFunc
 ; ===============================================================================================================================
 Func _WebView2_RemoveScriptToExecuteOnDocumentCreated($vWebView2, $sScriptId)
     ; Accept the _WebView2_Create array or a raw ICoreWebView2 pointer
-    If IsArray($vWebView2) Then $vWebView2 = $vWebView2[2]
+    $vWebView2 = __WV2_ArrayElement($vWebView2, 2)
     If Not IsPtr($vWebView2) Or $vWebView2 = 0 Then Return SetError(1, 1, False)
     If $sScriptId = "" Then Return SetError(1, 2, False)
 
@@ -304,7 +304,7 @@ EndFunc
 ;                  with frames does not send duplicate values.
 ; ===============================================================================================================================
 Func _WebView2_InjectValuePoller($vWebView2, $aPaths, $iIntervalMs = 100)
-    If IsArray($vWebView2) Then $vWebView2 = $vWebView2[2]
+    $vWebView2 = __WV2_ArrayElement($vWebView2, 2)
     If Not IsPtr($vWebView2) Or $vWebView2 = 0 Then Return SetError(1, 1, "")
     If Not IsArray($aPaths) Or UBound($aPaths) < 1 Then Return SetError(1, 2, "")
     If Not IsNumber($iIntervalMs) Then Return SetError(1, 4, "")

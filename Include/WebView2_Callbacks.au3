@@ -13,24 +13,32 @@
 ; It uses WebView2Helper.dll for proper COM callback support and
 ; communicates via Windows messages.
 ;
+; The completed handlers for creating the environment and the controller live in
+; WebView2_CreateHandlers.au3, the navigation and web message handlers in
+; WebView2_Events.au3.
+;
 ; ===============================================================================================================================
 
 ; #VARIABLES# ===================================================================================================================
+; False keeps the UDF from loading WebView2Helper.dll: every handler is then an
+; AutoIt callback, which is the path a script takes without the DLL. Set it after
+; the include and before the first WebView2 function.
+Global $WV2_USE_HELPER_DLL = True
+
 ; Helper DLL handle
 Global $__g_hWV2_HelperDll = 0
 Global $__g_sWV2_HelperPath = ""
 
 ; Pending async operation data
+Global $__g_bWV2_Creating = False       ; a creation waits for the runtime, a second one is refused meanwhile
 Global $__g_pWV2_PendingEnvironment = 0
+Global $__g_iWV2_EnvironmentResult = 0  ; HRESULT the environment handler reported
 Global $__g_pWV2_PendingController = 0
+Global $__g_iWV2_ControllerResult = 0   ; HRESULT the controller handler reported
 Global $__g_pWV2_PendingWebView2 = 0
 Global $__g_sWV2_PendingScriptResult = ""
 Global $__g_iWV2_CaptureResult = 0
-Global $__g_bWV2_NavigationSuccess = False
-Global $__g_bWV2_NavigationComplete = False
 Global $__g_sWV2_LastWebMessage = ""
-Global $__g_aWV2_WebMessages[64]      ; FIFO queue of messages not yet returned by _WebView2_PollWebMessage
-Global $__g_iWV2_WebMessageCount = 0  ; messages currently queued
 Global $__g_sWV2_DocumentTitle = ""
 Global $__g_bWV2_IsLoading = False
 
@@ -44,11 +52,9 @@ Global $__g_bWV2_CaptureComplete = False
 Global $__g_fWV2_OnEnvironmentCreated = 0
 Global $__g_fWV2_OnControllerCreated = 0
 Global $__g_fWV2_OnScriptExecuted = 0
-Global $__g_fWV2_OnNavigationCompleted = 0
-Global $__g_fWV2_OnWebMessageReceived = 0
 
 ; Window message IDs (must match WebView2Helper.c)
-Global Const $WM_WV2_ENVIRONMENT_CREATED = 0x8000 + 100  ; WM_USER + 100
+Global Const $WM_WV2_ENVIRONMENT_CREATED = 0x8000 + 100  ; WM_APP + 100
 Global Const $WM_WV2_CONTROLLER_CREATED = 0x8000 + 101
 Global Const $WM_WV2_NAVIGATION_COMPLETED = 0x8000 + 102
 Global Const $WM_WV2_WEB_MESSAGE_RECEIVED = 0x8000 + 103
@@ -69,7 +75,10 @@ Global Const $WM_WV2_SCRIPT_COMPLETED = 0x8000 + 104
 ; Author ........: Ralle1976
 ; ===============================================================================================================================
 Func _WV2CB_LoadHelperDll($sPath = "")
-    If $__g_hWV2_HelperDll <> 0 Then Return $__g_hWV2_HelperDll
+    ; A helper that is loaded stays in use: the switch keeps the UDF from loading
+    ; the DLL, it does not put away one that is loaded already
+    If $__g_hWV2_HelperDll > 0 Then Return $__g_hWV2_HelperDll
+    If Not $WV2_USE_HELPER_DLL Then Return SetError(1, 0, 0)
 
     ; Detect AutoIt architecture (x86 or x64)
     Local $sArch = @AutoItX64 ? "_x64" : "_x86"
@@ -97,16 +106,19 @@ Func _WV2CB_LoadHelperDll($sPath = "")
         @LocalAppDataDir & "\WebView2UDF\WebView2Helper.dll" _
     ]
 
-    ; Try each path
+    ; Try each path. The handle is kept only when DllOpen succeeded: DllOpen answers
+    ; -1 for a file that is there but is no DLL for this architecture
     For $i = 0 To UBound($aPaths) - 1
         If $aPaths[$i] = "" Then ContinueLoop
         If FileExists($aPaths[$i]) Then
-            $__g_hWV2_HelperDll = DllOpen($aPaths[$i])
-            If $__g_hWV2_HelperDll <> -1 Then
+            Local $hDll = DllOpen($aPaths[$i])
+            If $hDll > 0 Then
+                $__g_hWV2_HelperDll = $hDll
                 $__g_sWV2_HelperPath = $aPaths[$i]
                 ConsoleWrite("[WebView2] Loaded Helper DLL: " & $aPaths[$i] & " (AutoIt " & (@AutoItX64 ? "x64" : "x86") & ")" & @CRLF)
-                Return $__g_hWV2_HelperDll
+                Return $hDll
             EndIf
+            ConsoleWrite("[WebView2] Warning: " & $aPaths[$i] & " is there but does not load: a DLL for the other architecture?" & @CRLF)
         EndIf
     Next
 
@@ -122,138 +134,34 @@ EndFunc
 ; Author ........: Ralle1976
 ; ===============================================================================================================================
 Func _WV2CB_IsHelperAvailable()
-    If $__g_hWV2_HelperDll <> 0 Then Return True
+    If $__g_hWV2_HelperDll > 0 Then Return True
 
     _WV2CB_LoadHelperDll()
-    Return ($__g_hWV2_HelperDll <> 0)
+    Return ($__g_hWV2_HelperDll > 0)
 EndFunc
 
 ; ===============================================================================================================================
 ; Handler Creation Functions - Using Helper DLL
 ; ===============================================================================================================================
 
-; #FUNCTION# ====================================================================================================================
-; Name ..........: _WV2CB_CreateEnvironmentHandler
-; Description ...: Create the environment creation completed handler
-; Syntax ........: _WV2CB_CreateEnvironmentHandler([$hNotifyWnd = 0])
-; Parameters ....: $hNotifyWnd - [optional] Window handle for notifications
-; Return values .: Success - Pointer to handler object
-;                  Failure - 0 and sets @error
-; Author ........: Ralle1976
-; ===============================================================================================================================
-Func _WV2CB_CreateEnvironmentHandler($hNotifyWnd = 0)
-    ConsoleWrite("[WebView2] _WV2CB_CreateEnvironmentHandler called with hWnd: " & $hNotifyWnd & @CRLF)
 
-    ; Try Helper DLL first - it handles COM threading correctly
-    If _WV2CB_IsHelperAvailable() Then
-        ConsoleWrite("[WebView2] Using Helper DLL for Environment handler" & @CRLF)
-        Local $aResult = DllCall($__g_hWV2_HelperDll, "ptr", "WV2Helper_CreateEnvironmentHandler", "hwnd", $hNotifyWnd)
-        If Not @error And $aResult[0] <> 0 Then
-            ConsoleWrite("[WebView2] Helper Environment handler created: " & $aResult[0] & @CRLF)
-            Return $aResult[0]
-        EndIf
-        ConsoleWrite("[WebView2] Helper DLL failed, falling back to AutoIt" & @CRLF)
-    EndIf
-
-    ; Fallback to AutoIt callback
-    ConsoleWrite("[WebView2] Using AutoIt callback for Environment handler" & @CRLF)
-    Return _WV2CB_CreateEnvironmentHandler_AutoIt()
-EndFunc
-
-; #FUNCTION# ====================================================================================================================
-; Name ..........: _WV2CB_CreateControllerHandler
-; Description ...: Create the controller creation completed handler
-; Syntax ........: _WV2CB_CreateControllerHandler([$hNotifyWnd = 0])
-; Parameters ....: $hNotifyWnd - [optional] Window handle for notifications
-; Return values .: Success - Pointer to handler object
-;                  Failure - 0 and sets @error
-; Author ........: Ralle1976
-; ===============================================================================================================================
-Func _WV2CB_CreateControllerHandler($hNotifyWnd = 0)
-    ConsoleWrite("[WebView2] _WV2CB_CreateControllerHandler called with hWnd: " & $hNotifyWnd & @CRLF)
-
-    ; Try Helper DLL first - it handles COM threading correctly
-    If _WV2CB_IsHelperAvailable() Then
-        ConsoleWrite("[WebView2] Using Helper DLL for Controller handler" & @CRLF)
-        Local $aResult = DllCall($__g_hWV2_HelperDll, "ptr", "WV2Helper_CreateControllerHandler", "hwnd", $hNotifyWnd)
-        If Not @error And $aResult[0] <> 0 Then
-            ConsoleWrite("[WebView2] Helper Controller handler created: " & $aResult[0] & @CRLF)
-            Return $aResult[0]
-        EndIf
-        ConsoleWrite("[WebView2] Helper DLL failed, falling back to AutoIt" & @CRLF)
-    EndIf
-
-    ; Fallback to AutoIt callback
-    ConsoleWrite("[WebView2] Using AutoIt callback for Controller handler" & @CRLF)
-    Return _WV2CB_CreateControllerHandler_AutoIt()
-EndFunc
-
-; #FUNCTION# ====================================================================================================================
-; Name ..........: _WV2CB_CreateNavigationHandler
-; Description ...: Create the navigation completed handler
-; Syntax ........: _WV2CB_CreateNavigationHandler([$hNotifyWnd = 0])
-; Parameters ....: $hNotifyWnd - [optional] Window handle for notifications
-; Return values .: Success - Pointer to handler object
-;                  Failure - 0 and sets @error
-; Author ........: Ralle1976
-; ===============================================================================================================================
-Func _WV2CB_CreateNavigationHandler($hNotifyWnd = 0)
-    If Not _WV2CB_IsHelperAvailable() Then
-        Return SetError(1, 0, 0)
-    EndIf
-
-    Local $aResult = DllCall($__g_hWV2_HelperDll, "ptr", "WV2Helper_CreateNavigationHandler", "hwnd", $hNotifyWnd)
-    If @error Or $aResult[0] = 0 Then Return SetError(1, @error, 0)
-
-    Return $aResult[0]
-EndFunc
-
-; #FUNCTION# ====================================================================================================================
-; Name ..........: _WV2CB_CreateWebMessageHandler
-; Description ...: Create the web message received handler
-; Syntax ........: _WV2CB_CreateWebMessageHandler([$hNotifyWnd = 0])
-; Parameters ....: $hNotifyWnd - [optional] Window handle for notifications
-; Return values .: Success - Pointer to handler object
-;                  Failure - 0 and sets @error
-; Author ........: Ralle1976
-; ===============================================================================================================================
-Func _WV2CB_CreateWebMessageHandler($hNotifyWnd = 0)
-    If Not _WV2CB_IsHelperAvailable() Then
-        Return SetError(1, 0, 0)
-    EndIf
-
-    Local $aResult = DllCall($__g_hWV2_HelperDll, "ptr", "WV2Helper_CreateWebMessageHandler", "hwnd", $hNotifyWnd)
-    If @error Or $aResult[0] = 0 Then Return SetError(1, @error, 0)
-
-    Return $aResult[0]
-EndFunc
 
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _WV2CB_CreateExecuteScriptHandler
 ; Description ...: Create the execute script completed handler
 ; Syntax ........: _WV2CB_CreateExecuteScriptHandler([$hNotifyWnd = 0])
-; Parameters ....: $hNotifyWnd - [optional] Window handle for notifications
+; Parameters ....: $hNotifyWnd - [optional] Unused. The callers hand over what they
+;                               got; the handler is always the AutoIt callback.
 ; Return values .: Success - Pointer to handler object
 ;                  Failure - 0 and sets @error
+; Remarks .......: The AutoIt callback takes the result text itself, up to the limit
+;                  _WebView2_ExecuteScript documents. The script handler of the helper
+;                  DLL keeps 65 536 characters and only reports by message.
 ; Author ........: Ralle1976
 ; ===============================================================================================================================
 Func _WV2CB_CreateExecuteScriptHandler($hNotifyWnd = 0)
-    ; IMPORTANT: Always use AutoIt callback for script execution
-    ; The Helper DLL's script handler doesn't properly signal completion,
-    ; causing timeouts. The AutoIt callback sets $__g_bWV2_ScriptComplete
-    ; directly and works reliably.
-    Return _WV2CB_CreateExecuteScriptHandler_AutoIt()
-
-    #cs --- Original code (Helper DLL has issues with script callbacks) ---
-    If Not _WV2CB_IsHelperAvailable() Then
-        Return _WV2CB_CreateExecuteScriptHandler_AutoIt()
-    EndIf
-
-    Local $aResult = DllCall($__g_hWV2_HelperDll, "ptr", "WV2Helper_CreateScriptHandler", "hwnd", $hNotifyWnd)
-    If @error Or $aResult[0] = 0 Then Return SetError(1, @error, 0)
-
-    Return $aResult[0]
-    #ce
+    Local $pHandler = _WV2CB_CreateExecuteScriptHandler_AutoIt()
+    Return SetError(@error, @extended, $pHandler)
 EndFunc
 
 ; ===============================================================================================================================
@@ -263,11 +171,11 @@ EndFunc
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _WV2CB_WaitForEnvironment
 ; Description ...: Wait for environment creation to complete (message-based)
-; Syntax ........: _WV2CB_WaitForEnvironment($hWnd, [$iTimeout = 10000])
-; Parameters ....: $hWnd     - Window handle to receive messages
-;                  $iTimeout - [optional] Timeout in milliseconds. Default is 10000.
+; Syntax ........: _WV2CB_WaitForEnvironment([$iTimeout = 10000])
+; Parameters ....: $iTimeout - [optional] Timeout in milliseconds. Default is 10000.
 ; Return values .: Success - Pointer to ICoreWebView2Environment
-;                  Failure - 0 and sets @error (1 = timeout)
+;                  Failure - 0 and sets @error (1 = timeout, 2 = the runtime refused the
+;                            creation, @extended = the HRESULT it refused with)
 ; Author ........: Ralle1976
 ; ===============================================================================================================================
 Func _WV2CB_WaitForEnvironment($iTimeout = 10000)
@@ -281,12 +189,8 @@ Func _WV2CB_WaitForEnvironment($iTimeout = 10000)
             Local $uMsg = DllStructGetData($tMSG, "message")
             If $uMsg = $WM_WV2_ENVIRONMENT_CREATED Then
                 $__g_bWV2_EnvironmentReady = True
-                Local $hResult = DllStructGetData($tMSG, "wParam")
-                Local $pEnv = DllStructGetData($tMSG, "lParam")
-
-                If $hResult = 0 And $pEnv <> 0 Then
-                    $__g_pWV2_PendingEnvironment = $pEnv
-                EndIf
+                $__g_iWV2_EnvironmentResult = _WV2CB_MessageResult($tMSG)
+                If $__g_iWV2_EnvironmentResult = 0 Then $__g_pWV2_PendingEnvironment = DllStructGetData($tMSG, "lParam")
             EndIf
 
             _WV2CB_TranslateMessage($tMSG)
@@ -309,6 +213,8 @@ Func _WV2CB_WaitForEnvironment($iTimeout = 10000)
         EndIf
     WEnd
 
+    ; The handler reports a refusal without an environment
+    If $__g_pWV2_PendingEnvironment = 0 Then Return SetError(2, $__g_iWV2_EnvironmentResult, 0)
     Return $__g_pWV2_PendingEnvironment
 EndFunc
 
@@ -318,7 +224,8 @@ EndFunc
 ; Syntax ........: _WV2CB_WaitForController([$iTimeout = 10000])
 ; Parameters ....: $iTimeout - [optional] Timeout in milliseconds. Default is 10000.
 ; Return values .: Success - Pointer to ICoreWebView2Controller
-;                  Failure - 0 and sets @error (1 = timeout)
+;                  Failure - 0 and sets @error (1 = timeout, 2 = the runtime refused the
+;                            creation, @extended = the HRESULT it refused with)
 ; Author ........: Ralle1976
 ; ===============================================================================================================================
 Func _WV2CB_WaitForController($iTimeout = 10000)
@@ -332,12 +239,8 @@ Func _WV2CB_WaitForController($iTimeout = 10000)
             Local $uMsg = DllStructGetData($tMSG, "message")
             If $uMsg = $WM_WV2_CONTROLLER_CREATED Then
                 $__g_bWV2_ControllerReady = True
-                Local $hResult = DllStructGetData($tMSG, "wParam")
-                Local $pCtrl = DllStructGetData($tMSG, "lParam")
-
-                If $hResult = 0 And $pCtrl <> 0 Then
-                    $__g_pWV2_PendingController = $pCtrl
-                EndIf
+                $__g_iWV2_ControllerResult = _WV2CB_MessageResult($tMSG)
+                If $__g_iWV2_ControllerResult = 0 Then $__g_pWV2_PendingController = DllStructGetData($tMSG, "lParam")
             EndIf
 
             _WV2CB_TranslateMessage($tMSG)
@@ -367,6 +270,8 @@ Func _WV2CB_WaitForController($iTimeout = 10000)
         EndIf
     WEnd
 
+    ; The handler reports a refusal without a controller
+    If $__g_pWV2_PendingController = 0 Then Return SetError(2, $__g_iWV2_ControllerResult, 0)
     Return $__g_pWV2_PendingController
 EndFunc
 
@@ -493,53 +398,49 @@ Func _WV2CB_DispatchMessage(ByRef $tMSG)
     DllCall("user32.dll", "lresult", "DispatchMessageW", "struct*", $tMSG)
 EndFunc
 
-; #FUNCTION# ====================================================================================================================
-; Name ..........: _WV2CB_ResetState
-; Description ...: Reset all callback state variables
-; Syntax ........: _WV2CB_ResetState()
-; Parameters ....: None
-; Return values .: None
-; Author ........: Ralle1976
-; ===============================================================================================================================
-Func _WV2CB_ResetState()
-    $__g_pWV2_PendingEnvironment = 0
-    $__g_pWV2_PendingController = 0
-    $__g_pWV2_PendingWebView2 = 0
-    $__g_sWV2_PendingScriptResult = ""
-    $__g_iWV2_CaptureResult = 0
-    $__g_bWV2_NavigationSuccess = False
-    $__g_bWV2_NavigationComplete = False
-    $__g_sWV2_LastWebMessage = ""
-    $__g_iWV2_WebMessageCount = 0
-    $__g_sWV2_DocumentTitle = ""
-    $__g_bWV2_IsLoading = False
-    $__g_bWV2_EnvironmentReady = False
-    $__g_bWV2_ControllerReady = False
-    $__g_bWV2_ScriptComplete = False
-    $__g_bWV2_CaptureComplete = False
+Func _WV2CB_MessageResult(ByRef $tMSG)
+    Return _WV2CB_SignedResult(DllStructGetData($tMSG, "wParam"))
 EndFunc
+
+; #FUNCTION# ====================================================================================================================
+; Name ..........: _WV2CB_SignedResult
+; Description ...: An HRESULT the helper reports as WPARAM, in the form _WebView2_Create answers it
+; Remarks .......: The helper posts the HRESULT as an unsigned value on x86.
+;                  DllCall answers an HRESULT signed, and that is the form
+;                  _WebView2_Create reports.
+; ===============================================================================================================================
+Func _WV2CB_SignedResult($iResult)
+    If $iResult > 2147483647 And $iResult <= 4294967295 Then $iResult -= 4294967296
+    Return $iResult
+EndFunc   ; ==> _WV2CB_SignedResult
 
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _WV2CB_Initialize
 ; Description ...: Initialize the callback system
 ; Syntax ........: _WV2CB_Initialize($hNotifyWnd)
 ; Parameters ....: $hNotifyWnd - Window handle for receiving WebView2 notifications
-; Return values .: True on success, False on failure
+; Return values .: True when the helper DLL is in use, False when the AutoIt handlers take over
 ; Author ........: Ralle1976
 ; ===============================================================================================================================
 Func _WV2CB_Initialize($hNotifyWnd)
     ConsoleWrite("[WebView2] _WV2CB_Initialize called with hWnd: " & $hNotifyWnd & @CRLF)
 
     If Not _WV2CB_LoadHelperDll() Then
-        ConsoleWrite("[WebView2] Warning: WebView2Helper.dll not found, using fallback mode" & @CRLF)
+        ConsoleWrite("[WebView2] Warning: WebView2Helper.dll " & ($WV2_USE_HELPER_DLL ? "not found" : "is off") & ", using fallback mode" & @CRLF)
         Return False
     EndIf
 
     ConsoleWrite("[WebView2] Calling WV2Helper_Initialize..." & @CRLF)
     Local $aResult = DllCall($__g_hWV2_HelperDll, "bool", "WV2Helper_Initialize", "hwnd", $hNotifyWnd)
-    ConsoleWrite("[WebView2] WV2Helper_Initialize @error=" & @error & " result=" & ($aResult[0] ? "True" : "False") & @CRLF)
+    ; DllCall answers no array when it fails, so @error is read before the result is
+    Local $iError = @error
+    If $iError Then
+        ConsoleWrite("[WebView2] WV2Helper_Initialize FAILED with DllCall error " & $iError & "!" & @CRLF)
+        Return False
+    EndIf
+    ConsoleWrite("[WebView2] WV2Helper_Initialize @error=0 result=" & ($aResult[0] ? "True" : "False") & @CRLF)
 
-    If @error Or Not $aResult[0] Then
+    If Not $aResult[0] Then
         ConsoleWrite("[WebView2] WV2Helper_Initialize FAILED!" & @CRLF)
         Return False
     EndIf
@@ -571,24 +472,10 @@ EndFunc
 
 ; Global variables for AutoIt callbacks
 Global $__g_iWV2_RefCount = 1
-Global $__g_tWV2_VT_EnvironmentHandler = 0
-Global $__g_tWV2_EnvironmentHandler = 0
-Global $__g_tWV2_VT_ControllerHandler = 0
-Global $__g_tWV2_ControllerHandler = 0
 Global $__g_tWV2_VT_ExecuteScriptHandler = 0
 Global $__g_tWV2_ExecuteScriptHandler = 0
 
 ; Global DllCallback handles - MUST persist or callbacks crash!
-; Environment Handler
-Global $__g_hWV2_CB_Env_QI = 0
-Global $__g_hWV2_CB_Env_AddRef = 0
-Global $__g_hWV2_CB_Env_Release = 0
-Global $__g_hWV2_CB_Env_Invoke = 0
-; Controller Handler
-Global $__g_hWV2_CB_Ctrl_QI = 0
-Global $__g_hWV2_CB_Ctrl_AddRef = 0
-Global $__g_hWV2_CB_Ctrl_Release = 0
-Global $__g_hWV2_CB_Ctrl_Invoke = 0
 ; Script Handler
 Global $__g_hWV2_CB_Script_QI = 0
 Global $__g_hWV2_CB_Script_AddRef = 0
@@ -601,23 +488,6 @@ Global $__g_hWV2_CB_Capture_Release = 0
 Global $__g_hWV2_CB_Capture_Invoke = 0
 Global $__g_tWV2_VT_CaptureHandler = 0
 Global $__g_tWV2_CaptureHandler = 0
-; Navigation Completed Event Handler
-Global $__g_hWV2_CB_NavComplete_QI = 0
-Global $__g_hWV2_CB_NavComplete_AddRef = 0
-Global $__g_hWV2_CB_NavComplete_Release = 0
-Global $__g_hWV2_CB_NavComplete_Invoke = 0
-Global $__g_tWV2_VT_NavCompleteHandler = 0
-Global $__g_tWV2_NavCompleteHandler = 0
-Global $__g_pWV2_NavigationEventOn = 0 ; WebView2 pointer the navigation event is registered on
-
-Global $__g_hWV2_CB_WebMsg_QI = 0
-Global $__g_hWV2_CB_WebMsg_AddRef = 0
-Global $__g_hWV2_CB_WebMsg_Release = 0
-Global $__g_hWV2_CB_WebMsg_Invoke = 0
-Global $__g_tWV2_VT_WebMsgHandler = 0
-Global $__g_tWV2_WebMsgHandler = 0
-Global $__g_pWV2_WebMessageEventOn = 0 ; WebView2 pointer the web message event is registered on
-
 ; IUnknown Implementation
 Func __WV2CB_QueryInterface($pSelf, $pRIID, $ppvObject)
     Local $tRIID = DllStructCreate($tagWV2_GUID, $pRIID)
@@ -646,22 +516,6 @@ Func __WV2CB_Release($pSelf)
     Return $__g_iWV2_RefCount
 EndFunc
 
-Func __WV2CB_EnvironmentCompleted_Invoke($pSelf, $hResult, $pEnvironment)
-    If $hResult = $WV2_S_OK And $pEnvironment <> 0 Then
-        $__g_pWV2_PendingEnvironment = $pEnvironment
-    EndIf
-    $__g_bWV2_EnvironmentReady = True
-    Return $WV2_S_OK
-EndFunc
-
-Func __WV2CB_ControllerCompleted_Invoke($pSelf, $hResult, $pController)
-    If $hResult = $WV2_S_OK And $pController <> 0 Then
-        $__g_pWV2_PendingController = $pController
-    EndIf
-    $__g_bWV2_ControllerReady = True
-    Return $WV2_S_OK
-EndFunc
-
 Func __WV2CB_ExecuteScriptCompleted_Invoke($pSelf, $hResult, $pResultJson)
     If $hResult = $WV2_S_OK Then
         $__g_sWV2_PendingScriptResult = _WV2COM_PtrToWStr($pResultJson)
@@ -677,74 +531,6 @@ Func __WV2CB_CapturePreviewCompleted_Invoke($pSelf, $hResult)
     $__g_iWV2_CaptureResult = $hResult
     $__g_bWV2_CaptureComplete = True
     Return $WV2_S_OK
-EndFunc
-
-Func _WV2CB_CreateEnvironmentHandler_AutoIt()
-    ; Return existing handler if already created (reuse to avoid memory leaks)
-    If IsDllStruct($__g_tWV2_EnvironmentHandler) Then
-        Local $pExisting = DllStructGetPtr($__g_tWV2_EnvironmentHandler)
-        If $pExisting <> 0 Then
-            ConsoleWrite("[WebView2] Reusing existing Environment handler: " & $pExisting & @CRLF)
-            Return $pExisting
-        EndIf
-    EndIf
-
-    ; Register callbacks - store in GLOBAL variables so they persist!
-    $__g_hWV2_CB_Env_QI = DllCallbackRegister("__WV2CB_QueryInterface", "long", "ptr;ptr;ptr*")
-    $__g_hWV2_CB_Env_AddRef = DllCallbackRegister("__WV2CB_AddRef", "ulong", "ptr")
-    $__g_hWV2_CB_Env_Release = DllCallbackRegister("__WV2CB_Release", "ulong", "ptr")
-    $__g_hWV2_CB_Env_Invoke = DllCallbackRegister("__WV2CB_EnvironmentCompleted_Invoke", "long", "ptr;long;ptr")
-
-    If @error Then
-        ConsoleWrite("[WebView2] ERROR: Failed to register Environment callbacks!" & @CRLF)
-        Return SetError(1, 0, 0)
-    EndIf
-
-    $__g_tWV2_VT_EnvironmentHandler = DllStructCreate("ptr[4]")
-    DllStructSetData($__g_tWV2_VT_EnvironmentHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_Env_QI), 1)
-    DllStructSetData($__g_tWV2_VT_EnvironmentHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_Env_AddRef), 2)
-    DllStructSetData($__g_tWV2_VT_EnvironmentHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_Env_Release), 3)
-    DllStructSetData($__g_tWV2_VT_EnvironmentHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_Env_Invoke), 4)
-
-    $__g_tWV2_EnvironmentHandler = DllStructCreate("ptr")
-    DllStructSetData($__g_tWV2_EnvironmentHandler, 1, DllStructGetPtr($__g_tWV2_VT_EnvironmentHandler))
-
-    ConsoleWrite("[WebView2] Created Environment handler at: " & DllStructGetPtr($__g_tWV2_EnvironmentHandler) & @CRLF)
-    Return DllStructGetPtr($__g_tWV2_EnvironmentHandler)
-EndFunc
-
-Func _WV2CB_CreateControllerHandler_AutoIt()
-    ; Return existing handler if already created (reuse to avoid memory leaks)
-    If IsDllStruct($__g_tWV2_ControllerHandler) Then
-        Local $pExisting = DllStructGetPtr($__g_tWV2_ControllerHandler)
-        If $pExisting <> 0 Then
-            ConsoleWrite("[WebView2] Reusing existing Controller handler: " & $pExisting & @CRLF)
-            Return $pExisting
-        EndIf
-    EndIf
-
-    ; Register callbacks - store in GLOBAL variables so they persist!
-    $__g_hWV2_CB_Ctrl_QI = DllCallbackRegister("__WV2CB_QueryInterface", "long", "ptr;ptr;ptr*")
-    $__g_hWV2_CB_Ctrl_AddRef = DllCallbackRegister("__WV2CB_AddRef", "ulong", "ptr")
-    $__g_hWV2_CB_Ctrl_Release = DllCallbackRegister("__WV2CB_Release", "ulong", "ptr")
-    $__g_hWV2_CB_Ctrl_Invoke = DllCallbackRegister("__WV2CB_ControllerCompleted_Invoke", "long", "ptr;long;ptr")
-
-    If @error Then
-        ConsoleWrite("[WebView2] ERROR: Failed to register Controller callbacks!" & @CRLF)
-        Return SetError(1, 0, 0)
-    EndIf
-
-    $__g_tWV2_VT_ControllerHandler = DllStructCreate("ptr[4]")
-    DllStructSetData($__g_tWV2_VT_ControllerHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_Ctrl_QI), 1)
-    DllStructSetData($__g_tWV2_VT_ControllerHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_Ctrl_AddRef), 2)
-    DllStructSetData($__g_tWV2_VT_ControllerHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_Ctrl_Release), 3)
-    DllStructSetData($__g_tWV2_VT_ControllerHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_Ctrl_Invoke), 4)
-
-    $__g_tWV2_ControllerHandler = DllStructCreate("ptr")
-    DllStructSetData($__g_tWV2_ControllerHandler, 1, DllStructGetPtr($__g_tWV2_VT_ControllerHandler))
-
-    ConsoleWrite("[WebView2] Created Controller handler at: " & DllStructGetPtr($__g_tWV2_ControllerHandler) & @CRLF)
-    Return DllStructGetPtr($__g_tWV2_ControllerHandler)
 EndFunc
 
 Func _WV2CB_CreateExecuteScriptHandler_AutoIt()
@@ -824,211 +610,6 @@ Func _WV2CB_CreateCapturePreviewHandler()
     Return DllStructGetPtr($__g_tWV2_CaptureHandler)
 EndFunc
 
-; #FUNCTION# ====================================================================================================================
-; Name ..........: __WV2CB_NavigationCompleted_Invoke
-; Description ...: Internal Invoke for the ICoreWebView2NavigationCompletedEventHandler
-;                   - reads get_IsSuccess from the event args
-;                   - updates $__g_bWV2_NavigationSuccess / $__g_bWV2_NavigationComplete
-;                   - calls the user callback registered via _WebView2_SetNavigationCallback
-; ===============================================================================================================================
-Func __WV2CB_NavigationCompleted_Invoke($pSelf, $hResult, $pArgs)
-    Local $bSuccess = ($hResult = $WV2_S_OK)
-    If $pArgs <> 0 Then
-        Local $tArgsVTable = DllStructCreate("ptr", $pArgs)
-        Local $pArgsVTable = DllStructGetData($tArgsVTable, 1)
-        Local $tArgsMethods = DllStructCreate("ptr[6]", $pArgsVTable)
-        ; get_IsSuccess is at index 3
-        Local $pGetIsSuccess = DllStructGetData($tArgsMethods, 1, 4)
-        Local $aResult = DllCallAddress("long", $pGetIsSuccess, "ptr", $pArgs, "int*", 0)
-        If Not @error And $aResult[0] = $WV2_S_OK Then $bSuccess = ($aResult[2] <> 0)
-    EndIf
-
-    $__g_bWV2_NavigationSuccess = $bSuccess
-    $__g_bWV2_NavigationComplete = True
-    ; IsString guard: AutoIt coerces non-numeric strings to 0 in numeric
-    ; comparisons, so "<> 0" would skip a registered callback name
-    If IsString($__g_fWV2_OnNavigationCompleted) And $__g_fWV2_OnNavigationCompleted <> "" Then _
-        Call($__g_fWV2_OnNavigationCompleted, $bSuccess)
-    Return $WV2_S_OK
-EndFunc
-
-; #FUNCTION# ====================================================================================================================
-; Name ..........: _WV2CB_CreateNavigationCompletedHandler
-; Description ...: Create the ICoreWebView2NavigationCompletedEventHandler (AutoIt-native,
-;                  no WebView2Helper.dll required - same technique as the CapturePreview handler)
-; Return values .: Success - Pointer to handler object
-;                  Failure - 0 and sets @error
-; Remarks .......: The handler stays alive for the process lifetime because WebView2 keeps a
-;                  reference after add_NavigationCompleted.
-; ===============================================================================================================================
-Func _WV2CB_CreateNavigationCompletedHandler()
-    ; Return existing handler if already created (reuse to avoid memory leaks)
-    If IsDllStruct($__g_tWV2_NavCompleteHandler) Then
-        Local $pExisting = DllStructGetPtr($__g_tWV2_NavCompleteHandler)
-        If $pExisting <> 0 Then
-            Return $pExisting
-        EndIf
-    EndIf
-
-    ; Register callbacks - store in GLOBAL variables so they persist!
-    $__g_hWV2_CB_NavComplete_QI = DllCallbackRegister("__WV2CB_QueryInterface", "long", "ptr;ptr;ptr*")
-    $__g_hWV2_CB_NavComplete_AddRef = DllCallbackRegister("__WV2CB_AddRef", "ulong", "ptr")
-    $__g_hWV2_CB_NavComplete_Release = DllCallbackRegister("__WV2CB_Release", "ulong", "ptr")
-    $__g_hWV2_CB_NavComplete_Invoke = DllCallbackRegister("__WV2CB_NavigationCompleted_Invoke", "long", "ptr;long;ptr")
-
-    If @error Then
-        ConsoleWrite("[WebView2] ERROR: Failed to register NavigationCompleted callbacks!" & @CRLF)
-        Return SetError(1, 0, 0)
-    EndIf
-
-    $__g_tWV2_VT_NavCompleteHandler = DllStructCreate("ptr[4]")
-    DllStructSetData($__g_tWV2_VT_NavCompleteHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_NavComplete_QI), 1)
-    DllStructSetData($__g_tWV2_VT_NavCompleteHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_NavComplete_AddRef), 2)
-    DllStructSetData($__g_tWV2_VT_NavCompleteHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_NavComplete_Release), 3)
-    DllStructSetData($__g_tWV2_VT_NavCompleteHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_NavComplete_Invoke), 4)
-
-    $__g_tWV2_NavCompleteHandler = DllStructCreate("ptr")
-    DllStructSetData($__g_tWV2_NavCompleteHandler, 1, DllStructGetPtr($__g_tWV2_VT_NavCompleteHandler))
-
-    ConsoleWrite("[WebView2] Created NavigationCompleted handler at: " & DllStructGetPtr($__g_tWV2_NavCompleteHandler) & @CRLF)
-    Return DllStructGetPtr($__g_tWV2_NavCompleteHandler)
-EndFunc
-
-; #FUNCTION# ====================================================================================================================
-; Name ..........: _WV2CB_WaitForNavigationComplete
-; Description ...: Wait for a NavigationCompleted event to arrive
-; Syntax ........: _WV2CB_WaitForNavigationComplete([$iTimeout = 30000])
-; Return values .: Success - True
-;                  Failure - False and sets @error (1 = timeout)
-; Remarks .......: Does NOT reset the completion flag - _WebView2_Navigate and
-;                  _WebView2_NavigateToString reset it when the navigation starts, so an
-;                  event that already fired is never missed.
-; ===============================================================================================================================
-Func _WV2CB_WaitForNavigationComplete($iTimeout = 30000)
-    Local $hTimer = TimerInit()
-    Local $tMSG = DllStructCreate("hwnd hWnd;uint message;wparam wParam;lparam lParam;dword time;int pt[2]")
-
-    While Not $__g_bWV2_NavigationComplete
-        ; Pump Windows messages so the event handler can fire on the UI thread
-        While _WV2CB_PeekMessage($tMSG, 0, 0, 0, 1)
-            _WV2CB_TranslateMessage($tMSG)
-            _WV2CB_DispatchMessage($tMSG)
-        WEnd
-
-        Sleep(10)
-        If TimerDiff($hTimer) > $iTimeout Then
-            Return SetError(1, 0, False)
-        EndIf
-    WEnd
-
-    Return True
-EndFunc
-
-; ===============================================================================================================================
-; WebMessageReceived (JavaScript -> AutoIt)
-; ===============================================================================================================================
-
-; #FUNCTION# ====================================================================================================================
-; Name ..........: __WV2CB_WebMessageReceived_Invoke
-; Description ...: Internal Invoke for the ICoreWebView2WebMessageReceivedEventHandler
-;                  - reads the message from the event args: the string the page posted via
-;                    window.chrome.webview.postMessage, or its JSON form for JSON posts
-;                  - stores it as $__g_sWV2_LastWebMessage and queues it for
-;                    _WebView2_PollWebMessage (bounded FIFO, oldest dropped when full)
-;                  - calls the user callback registered via _WebView2_SetMessageCallback
-; ===============================================================================================================================
-Func __WV2CB_WebMessageReceived_Invoke($pSelf, $hResult, $pArgs)
-    Local $sMessage = ""
-    ; Invoke(self, sender, args): the second parameter is the sender WebView2
-    ; pointer, not an HRESULT - only the args pointer matters here
-    If $pArgs <> 0 Then
-        Local $tArgsVTable = DllStructCreate("ptr", $pArgs)
-        Local $pArgsVTable = DllStructGetData($tArgsVTable, 1)
-        Local $tArgsMethods = DllStructCreate("ptr[6]", $pArgsVTable)
-
-        ; TryGetWebMessageAsString is at index 5
-        Local $pTryString = DllStructGetData($tArgsMethods, 1, 6)
-        Local $aString = DllCallAddress("long", $pTryString, "ptr", $pArgs, "ptr*", 0)
-        If Not @error And $aString[0] = $WV2_S_OK And $aString[2] <> 0 Then
-            $sMessage = _WV2COM_PtrToWStr($aString[2])
-            _WV2COM_CoTaskMemFree($aString[2])
-        Else
-            ; get_WebMessageAsJson is at index 4
-            Local $pGetJson = DllStructGetData($tArgsMethods, 1, 5)
-            Local $aJson = DllCallAddress("long", $pGetJson, "ptr", $pArgs, "ptr*", 0)
-            If Not @error And $aJson[0] = $WV2_S_OK And $aJson[2] <> 0 Then
-                $sMessage = _WV2COM_PtrToWStr($aJson[2])
-                _WV2COM_CoTaskMemFree($aJson[2])
-            EndIf
-        EndIf
-    EndIf
-
-    $__g_sWV2_LastWebMessage = $sMessage
-
-    ; Bounded FIFO: when full, drop the oldest so a high-rate stream cannot grow
-    ; the queue without limit
-    If $__g_iWV2_WebMessageCount >= UBound($__g_aWV2_WebMessages) Then _WV2CB_ShiftWebMessageQueue()
-    If $__g_iWV2_WebMessageCount < UBound($__g_aWV2_WebMessages) Then
-        $__g_aWV2_WebMessages[$__g_iWV2_WebMessageCount] = $sMessage
-        $__g_iWV2_WebMessageCount += 1
-    EndIf
-
-    ; IsString guard: AutoIt coerces non-numeric strings to 0 in numeric
-    ; comparisons, so "<> 0" would skip a registered callback name
-    If IsString($__g_fWV2_OnWebMessageReceived) And $__g_fWV2_OnWebMessageReceived <> "" Then
-        Call($__g_fWV2_OnWebMessageReceived, $sMessage)
-    EndIf
-    Return $WV2_S_OK
-EndFunc
-
-Func _WV2CB_ShiftWebMessageQueue()
-    For $i = 0 To $__g_iWV2_WebMessageCount - 2
-        $__g_aWV2_WebMessages[$i] = $__g_aWV2_WebMessages[$i + 1]
-    Next
-    $__g_iWV2_WebMessageCount -= 1
-EndFunc
-
-; #FUNCTION# ====================================================================================================================
-; Name ..........: _WV2CB_CreateWebMessageReceivedHandler
-; Description ...: Create the ICoreWebView2WebMessageReceivedEventHandler (AutoIt-native,
-;                  no WebView2Helper.dll required - same technique as the navigation handler)
-; Return values .: Success - Pointer to handler object
-;                  Failure - 0 and sets @error
-; Remarks .......: The handler stays alive for the process lifetime because WebView2 keeps a
-;                  reference after add_WebMessageReceived.
-; ===============================================================================================================================
-Func _WV2CB_CreateWebMessageReceivedHandler()
-    ; Return existing handler if already created (reuse to avoid memory leaks)
-    If IsDllStruct($__g_tWV2_WebMsgHandler) Then
-        Local $pExisting = DllStructGetPtr($__g_tWV2_WebMsgHandler)
-        If $pExisting <> 0 Then
-            Return $pExisting
-        EndIf
-    EndIf
-
-    ; Register callbacks - store in GLOBAL variables so they persist!
-    $__g_hWV2_CB_WebMsg_QI = DllCallbackRegister("__WV2CB_QueryInterface", "long", "ptr;ptr;ptr*")
-    $__g_hWV2_CB_WebMsg_AddRef = DllCallbackRegister("__WV2CB_AddRef", "ulong", "ptr")
-    $__g_hWV2_CB_WebMsg_Release = DllCallbackRegister("__WV2CB_Release", "ulong", "ptr")
-    $__g_hWV2_CB_WebMsg_Invoke = DllCallbackRegister("__WV2CB_WebMessageReceived_Invoke", "long", "ptr;long;ptr")
-
-    If @error Then
-        ConsoleWrite("[WebView2] ERROR: Failed to register WebMessageReceived callbacks!" & @CRLF)
-        Return SetError(1, 0, 0)
-    EndIf
-
-    $__g_tWV2_VT_WebMsgHandler = DllStructCreate("ptr[4]")
-    DllStructSetData($__g_tWV2_VT_WebMsgHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_WebMsg_QI), 1)
-    DllStructSetData($__g_tWV2_VT_WebMsgHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_WebMsg_AddRef), 2)
-    DllStructSetData($__g_tWV2_VT_WebMsgHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_WebMsg_Release), 3)
-    DllStructSetData($__g_tWV2_VT_WebMsgHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_WebMsg_Invoke), 4)
-
-    $__g_tWV2_WebMsgHandler = DllStructCreate("ptr")
-    DllStructSetData($__g_tWV2_WebMsgHandler, 1, DllStructGetPtr($__g_tWV2_VT_WebMsgHandler))
-
-    ConsoleWrite("[WebView2] Created WebMessageReceived handler at: " & DllStructGetPtr($__g_tWV2_WebMsgHandler) & @CRLF)
-    Return DllStructGetPtr($__g_tWV2_WebMsgHandler)
-EndFunc
 
 ; ===============================================================================================================================
 ; End of WebView2_Callbacks.au3

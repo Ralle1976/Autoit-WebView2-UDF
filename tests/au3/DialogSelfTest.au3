@@ -151,7 +151,7 @@ Func _TestInvalidInput()
     _SelfTestSame(_SetError("text"), "1/1", "a string instead of a WebView2 is refused")
 
     _SelfTestCheck($__g_vWV2DIALOG_Callback = False, "a refused call leaves the policy alone")
-    _SelfTestCheck($__g_iWV2DIALOG_EventCount = 0, "a refused call registers no event")
+    _SelfTestCheck($__g_iWV2EV_Count = 0, "a refused call registers no event")
 EndFunc   ; ==> _TestInvalidInput
 
 ; #FUNCTION# ====================================================================================================================

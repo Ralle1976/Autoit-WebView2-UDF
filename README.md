@@ -22,7 +22,7 @@ This UDF enables embedding modern web content into AutoIt3 GUI applications usin
 - **Content Capture**: Screenshot of the rendered page via `_WebView2_CapturePreview` (PNG/JPEG)
 - **Developer Tools**: Chrome DevTools (F12) for debugging
 - **GPU Acceleration**: Hardware-accelerated rendering
-- **Multiple Instances**: Support for multiple WebView2 controls
+- **Multiple Instances**: Two or more WebView2 controls in one window and one process, with every navigation, message and dialog reaching AutoIt exactly once ([Example_TwoInstances.au3](Examples/Example_TwoInstances.au3), 82 checks with `/proof`)
 - **No Third-Party Dependencies**: No ActiveX controls required
 
 ---
@@ -136,18 +136,22 @@ See [INSTALL.md](INSTALL.md) for detailed instructions.
 
 ```
 WebView2-UDF/
-├── Include/                      ; Core UDF files; including WebView2_Native.au3 includes all of them
-│   ├── WebView2_Native.au3       ; Native COM implementation
-│   ├── WebView2_Runtime.au3      ; Runtime detection/installation
-│   ├── WebView2_Callbacks.au3    ; COM callback handlers
-│   ├── WebView2_COM.au3          ; COM interface definitions
-│   ├── WebView2_Execute.au3      ; Script execution
-│   ├── WebView2_Json.au3         ; JSON string literals for script arguments and results
-│   ├── WebView2_Dom.au3          ; Page interaction: wait for, read, fill and click elements
-│   ├── WebView2_DomScripts.au3   ; The script templates WebView2_Dom.au3 sends to the page
-│   ├── WebView2_Dialog.au3       ; Answer JavaScript dialogs (alert, confirm, prompt)
-│   ├── WebView2_Capture.au3      ; PNG/JPEG capture of rendered content
-│   └── WebView2_Script.au3       ; Script injection into every document
+├── Include/                       ; Core UDF files; including WebView2_Native.au3 includes all of them
+│   ├── WebView2_Native.au3          ; Native COM implementation
+│   ├── WebView2_Runtime.au3         ; Runtime detection/installation
+│   ├── WebView2_Callbacks.au3       ; COM callback handlers
+│   ├── WebView2_Events.au3          ; Registers the shared navigation and message events once per instance
+│   ├── WebView2_CreateHandlers.au3  ; Completed handlers for creating the environment and controller
+│   ├── WebView2_Notify.au3          ; The window on which the helper DLL reports how a creation ended
+│   ├── WebView2_UserDataFolder.au3  ; The look at the user data folder before a creation starts the runtime
+│   ├── WebView2_COM.au3             ; COM interface definitions
+│   ├── WebView2_Execute.au3         ; Script execution
+│   ├── WebView2_Json.au3            ; JSON string literals for script arguments and results
+│   ├── WebView2_Dom.au3             ; Page interaction: wait for, read, fill and click elements
+│   ├── WebView2_DomScripts.au3      ; The script templates WebView2_Dom.au3 sends to the page
+│   ├── WebView2_Dialog.au3          ; Answer JavaScript dialogs (alert, confirm, prompt)
+│   ├── WebView2_Capture.au3         ; PNG/JPEG capture of rendered content
+│   └── WebView2_Script.au3          ; Script injection into every document
 │
 ├── src/                          ; C source of the helper DLL
 │   ├── WebView2Helper.c          ; COM handler implementation
@@ -214,6 +218,7 @@ WebView2-UDF/
     ├── Example_LiveSmoke.au3       ; Non-interactive proof of the installation
     ├── Example_PageInteraction.au3 ; Wait for, read, fill and click page elements
     ├── Example_ScriptDialogs.au3   ; Answer alert, confirm and prompt without a human
+    ├── Example_TwoInstances.au3    ; Two controls in one window, each with its own callbacks
     ├── Example_CapturePreview.au3
     ├── Example_ScriptInjection.au3 ; Read values from a page that never calls postMessage
     ├── Example_WebMessage.au3
@@ -224,7 +229,13 @@ WebView2-UDF/
         ├── PageInteraction_ProofEdges.au3  ; Its checks: refusals, late answers, a blocked page
         ├── PageInteraction_ProofKit.au3    ; Counting and comparing
         ├── ScriptDialogs_Page.au3          ; The demo page of the script dialog example
-        └── ScriptDialogs_Proof.au3         ; Its checks: policies, callback, dialog during a wait
+        ├── ScriptDialogs_Proof.au3         ; Its checks: policies, callback, dialog during a wait
+        ├── TwoInstances_Live.au3           ; The interactive path of the two-instance example
+        ├── TwoInstances_Actions.au3        ; What the left control does and what the host received
+        ├── TwoInstances_OwnCallbacks.au3   ; The same round with a callback of its own per control
+        ├── TwoInstances_Page.au3           ; Its two demo pages and the rows of the readout
+        ├── TwoInstances_Proof.au3          ; Its checks behind the /proof switch
+        └── TwoInstances_Picture.au3        ; Its picture: both controls, joined side by side
 ```
 
 ## Quick Start
@@ -261,8 +272,10 @@ _WebView2_Close($aWebView)
 
 ## Verify Your Installation
 
-Run the non-interactive live smoke test — it renders a demo page with the real
-WebView2 Runtime, proves the JavaScript bridge in both directions, checks
+Run the non-interactive live smoke test — it checks that a data folder below a file
+is refused at once, that a creation the runtime refuses answers with the HRESULT of the
+runtime at once, renders a demo page with the
+real WebView2 Runtime, proves the JavaScript bridge in both directions, checks
 `_WebView2_SetFocus` (via `document.hasFocus()`) and `_WebView2_GetVersion`,
 and writes `report.txt`, `smoke-render.png` and `smoke-render.jpg` into an
 output directory. `Exit 0` only when every check passed:
@@ -271,12 +284,19 @@ output directory. `Exit 0` only when every check passed:
 AutoIt3_x64.exe Examples\Example_LiveSmoke.au3 C:\my-smoke-output
 ```
 
-Rendered proof from an actual run (Runtime 158.0.4370.61):
+It runs on the x86 interpreter too; `/nohelper` repeats every check without
+`WebView2Helper.dll`.
+
+Rendered proof from an actual run (Runtime 158.0.4370.61, x64, helper DLL on):
 
 ![Live smoke proof](docs/assets/livesmoke-proof.png)
 
+The page lists the twelve checks that ran before the capture; the console output and
+`report.txt` list all 16, among them the four checks of the capture itself (PNG, JPEG
+and their magic bytes).
+
 The page interaction example proves the rest of the new surface on a live form. It fills
-a registration form, reads it back and runs 119 checks on one page — values, events,
+a registration form, reads it back and runs 121 checks on one page — values, events,
 refused values, a late answer, a blocked page. It runs with the x86 and the x64
 interpreter and writes `report.txt` and `pageinteraction.png`; `Exit 0` only when every
 check passed:
@@ -285,7 +305,24 @@ check passed:
 AutoIt3_x64.exe Examples\Example_PageInteraction.au3 /proof C:\my-page-output
 ```
 
+The two-instance example proves that a second control changes nothing for the first:
+every navigation, message and dialog reaches AutoIt exactly once. 82 checks, x86 and
+x64; `/nohelper` repeats the round without `WebView2Helper.dll` and adds one check (83):
+
+```bash
+AutoIt3_x64.exe Examples\Example_TwoInstances.au3 /proof C:\my-two-output
+```
+
+![Two instances proof](docs/assets/twoinstances-proof.png)
+
+It is taken before the two checks of the capture itself, so it counts 80 of the 82.
+
 ## API Reference
+
+Every function names the control it works on the same way: with the array that
+`_WebView2_Create()` returned or with the raw interface pointer. An array that is too
+short or two-dimensional is refused with `@error = 1` before anything is called. A value
+that is neither is not checked by every function: pass a pointer.
 
 ### Runtime Detection (WebView2_Runtime.au3)
 
@@ -416,6 +453,9 @@ which label their scripts and drop a late answer.
 `window.chrome.webview.postMessage(...)`, AutoIt receives it either as a pushed
 callback (`_WebView2_SetMessageCallback`) or by draining a queue
 (`_WebView2_PollWebMessage`). Both modes are AutoIt-native — no helper DLL required.
+Callback and queue belong to the control: a second control gets its own, and a poll
+returns the messages of the control it is given. Register a callback **or** poll —
+doing both delivers every message twice.
 
 ```autoit
 ; JavaScript side: window.chrome.webview.postMessage({type:'save', name:'Max'})
@@ -423,13 +463,14 @@ callback (`_WebView2_SetMessageCallback`) or by draining a queue
 ; Push mode: register BEFORE navigating so early messages are not missed
 _WebView2_SetMessageCallback($aWebView, "_OnWebMessage")
 
-; Pull mode: drain the queue in the main loop (_WebView2_PollWebMessage pumps
-; the message loop so the COM event fires)
+; Pull mode instead of the callback: drain the queue in the main loop
+; (_WebView2_PollWebMessage pumps the message loop so the COM event fires)
 Local $sMessage = _WebView2_PollWebMessage($aWebView)
 If Not @error Then ConsoleWrite("Got: " & $sMessage & @CRLF)
 ```
 
-A full streaming demo (telemetry JSON every 100 ms, both receive modes) lives in
+A full streaming demo (telemetry JSON every 100 ms; it registers the callback and polls
+the same control on purpose, so every message arrives twice) lives in
 [Examples/Example_WebMessage.au3](Examples/Example_WebMessage.au3); the pattern is
 described in detail on the [JavaScript Communication](docs/wiki/JavaScript-Communication.md) wiki page.
 
@@ -453,7 +494,8 @@ The injected script runs in every document before the page's own scripts, so it 
 on pages that know nothing about AutoIt. Only the top-level document reports, so a
 page with frames does not send duplicates. See
 [Examples/Example_ScriptInjection.au3](Examples/Example_ScriptInjection.au3) for a
-runnable demo.
+runnable demo. `/proof <directory>` runs it without a person, writes
+`scriptinjection.png` and exits 0 only when values arrived and the picture was written.
 
 ![Script injection proof](docs/assets/scriptinjection-proof.png)
 
@@ -579,6 +621,10 @@ WebView2), `1/2` (the callback is neither `True`/`False` nor a defined function)
 policies on one page. `/proof <directory>` writes `report.txt` and
 `scriptdialogs.png`.
 
+![Script dialogs proof](docs/assets/scriptdialogs-proof.png)
+
+It is taken before the two checks of the capture itself, so it counts 49 of the 51.
+
 ## Troubleshooting
 
 | Problem | Solution |
@@ -586,8 +632,9 @@ policies on one page. `/proof <directory>` writes `report.txt` and
 | Runtime not installed | Use `_WebView2Runtime_CheckAndPromptInstall()` |
 | Page hangs on `alert()` or `confirm()` | Install `_WebView2_SetScriptDialogCallback()` after `_WebView2_Create()` and before the first navigation; a page that is already loaded keeps its dialogs |
 | WebView2Loader.dll not found | Put the DLLs in the script directory or in a `bin/` or `Include/` folder (see [INSTALL.md](INSTALL.md)) |
-| Controller creation timeout | Ensure callback handles are global variables |
-| JavaScript messages not received | Use the WebMessage bridge: register the callback before navigating and keep polling `_WebView2_PollWebMessage()` (see [Examples/Example_WebMessage.au3](Examples/Example_WebMessage.au3)) |
+| `_WebView2_Create()` answers error 7 | The user data folder is a file or lies below one. Use a folder the user can write to |
+| `_WebView2_Create()` answers error 3 or 4 with `@extended = 2` | Each step waited 60 seconds; a machine under full load needs up to 21 seconds for one (measured), so close what keeps the processor busy. A refused creation answers its HRESULT at once — unless an older `WebView2Helper.dll` is found first; use the one that ships in `bin/` |
+| JavaScript messages not received | Use the WebMessage bridge and register the callback before navigating, or drain the queue with `_WebView2_PollWebMessage()` — not both, each message would arrive twice (see [Examples/Example_WebMessage.au3](Examples/Example_WebMessage.au3)) |
 | Modern website doesn't render | Verify Runtime is installed and up-to-date |
 | `_WebView2_ExecuteScript()` returns a result that belongs to an earlier script | A script that ran out of time is still running; its answer arrives at the next call. Keep scripts short, or use the page interaction functions, which drop a late answer |
 | `@error = 5` from `_WebView2_SetElementValue()` | The element refused the value. `@extended`: 4 disabled, 5 file input, 6 checkbox or radio (click it instead), 7 no such option, 8 the browser changed the value (a line break in a single-line input, text in a number field) |

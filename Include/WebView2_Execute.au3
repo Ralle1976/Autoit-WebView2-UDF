@@ -84,7 +84,7 @@ EndFunc   ; ==> _WebView2_ExecuteScriptAsync
 ; ===============================================================================================================================
 Func _WV2EXE_Start($pWebView2, $sScript, $fCallback)
     ; Handle array input
-    If IsArray($pWebView2) Then $pWebView2 = $pWebView2[2]
+    $pWebView2 = __WV2_ArrayElement($pWebView2, 2)
     If $pWebView2 = 0 Then Return SetError(1, 0, 0)
 
     ; Create script handler

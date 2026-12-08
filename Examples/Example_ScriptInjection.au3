@@ -15,38 +15,45 @@
 ; want them in AutoIt every 100 ms". The page in this example does NOT call
 ; window.chrome.webview.postMessage - only the injected poller talks to AutoIt.
 ;
-; Run with the /proof switch (AutoIt3_x64.exe Example_ScriptInjection.au3 /proof) to
-; get a self-verifying run: the window closes after 10 s and the exit code is 0 when
-; values arrived, 1 otherwise.
+; Run with the /proof switch to get a self-verifying run:
+;   AutoIt3_x64.exe Example_ScriptInjection.au3 /proof [output-directory]
+; The window closes after 10 s. scriptinjection.png goes to the output directory
+; (%TEMP%\wv2-script-injection unless given). The exit code is 0 when values arrived
+; and the picture was written, 1 when no value arrived, 2 when the picture was not.
 ; ===============================================================================================================================
 
+; /proof runs the example without a person: nothing may wait for a click
+Global $g_bProof = ($CmdLine[0] >= 1 And $CmdLine[1] = "/proof")
+Global $g_sOutDir = @TempDir & "\wv2-script-injection"
+If $g_bProof And $CmdLine[0] >= 2 Then $g_sOutDir = $CmdLine[2]
+
 If Not _WebView2_IsRuntimeInstalled() Then
-    MsgBox(0x10, "Error", "WebView2 Runtime is not installed!" & @CRLF & @CRLF & _
-        "Please download from:" & @CRLF & _
-        "https://developer.microsoft.com/en-us/microsoft-edge/webview2/")
+    If Not $g_bProof Then MsgBox(0x10, "Error", "WebView2 Runtime is not installed!" & @CRLF & @CRLF & _
+            "Please download from:" & @CRLF & _
+            "https://developer.microsoft.com/en-us/microsoft-edge/webview2/")
     Exit 1
 EndIf
 
 If Not _WebView2_GetLoaderDll() Then
-    MsgBox(0x10, "Error", "WebView2Loader.dll not found!" & @CRLF & @CRLF & _
-        "Please run bin\extract_dll.bat to extract it from the NuGet package.")
+    If Not $g_bProof Then MsgBox(0x10, "Error", "WebView2Loader.dll not found!" & @CRLF & @CRLF & _
+            "Please run bin\extract_dll.bat to extract it from the NuGet package.")
     Exit 1
 EndIf
 
-Global $g_bProof = ($CmdLine[0] >= 1 And $CmdLine[1] = "/proof")
+Global $g_bProofEnd = False
 Global $g_iMsgCount = 0
 Global $g_sLastMsg = ""
 Global $g_bGotValues = False
 
-Global $g_hMainGUI = GUICreate("WebView2 Script Injection Example - Ralle1976", 780, 560)
-GUICtrlCreateLabel("Values received from the page (injected poller -> WebMessage bridge):", 10, 10, 740, 20)
-Global $g_idLblValues = GUICtrlCreateLabel("(waiting ...)", 10, 34, 740, 20)
-Global $g_idLblCount = GUICtrlCreateLabel("Messages: 0", 10, 60, 740, 20)
-Global $g_idLblStatus = GUICtrlCreateLabel("Starting ...", 10, 84, 740, 20)
+Global $g_hMainGUI = GUICreate("WebView2 Script Injection Example - Ralle1976", 720, 380)
+GUICtrlCreateLabel("Values received from the page (injected poller -> WebMessage bridge):", 10, 10, 700, 20)
+Global $g_idLblValues = GUICtrlCreateLabel("(waiting ...)", 10, 34, 700, 20)
+Global $g_idLblCount = GUICtrlCreateLabel("Messages: 0", 10, 60, 700, 20)
+Global $g_idLblStatus = GUICtrlCreateLabel("Starting ...", 10, 84, 700, 20)
 
 GUISetState(@SW_SHOW)
 
-Global $g_aWebView2 = _WebView2_Create($g_hMainGUI, 0, 110, 780, 400)
+Global $g_aWebView2 = _WebView2_Create($g_hMainGUI, 0, 110, 720, 270)
 If @error Then
     GUICtrlSetData($g_idLblStatus, "Error: Failed to create WebView2 (error " & @error & ")")
     Sleep(4000)
@@ -80,15 +87,19 @@ If @error Or Not _WebView2_WaitForNavigation($g_aWebView2) Then
 EndIf
 
 GUICtrlSetData($g_idLblStatus, "Demo page loaded - the poller reads speed and dist every 100 ms.")
-If $g_bProof Then AdlibRegister("_ProofClose", 10000)
+If $g_bProof Then AdlibRegister("_ProofEnd", 10000)
 
 While 1
     Switch GUIGetMsg()
         Case $GUI_EVENT_CLOSE
             ExitLoop
     EndSwitch
+    ; A proof run ends on its own; the picture is taken outside the timer function
+    If $g_bProofEnd Then ExitLoop
     Sleep(50)
 WEnd
+
+If $g_bProof Then _ProofResult()
 
 ; Remove the injected script again - it would keep running on later navigations.
 _WebView2_RemoveScriptToExecuteOnDocumentCreated($g_aWebView2, $sId)
@@ -116,17 +127,42 @@ Func _OnValues($sMessage)
 EndFunc
 
 ; ===============================================================================================================================
-; Proof helper: closes the window after 10 s and reports the result.
+; Proof: the run ends after 10 s, the picture is taken and the result is reported.
 ; ===============================================================================================================================
-Func _ProofClose()
-    AdlibUnregister("_ProofClose")
+Func _ProofEnd()
+    AdlibUnregister("_ProofEnd")
+    $g_bProofEnd = True
+EndFunc   ; ==> _ProofEnd
+
+Func _ProofResult()
+    ; The picture shows the page as the poller leaves it
+    DirCreate($g_sOutDir)
+    Local $sPng = $g_sOutDir & "\scriptinjection.png"
+    _WebView2_CapturePreview($g_aWebView2, $sPng, $COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG)
+    Local $iError = @error
+    Local $iSize = FileGetSize($sPng)
     ConsoleWrite("PROOF: messages=" & $g_iMsgCount & " last=" & $g_sLastMsg & @CRLF)
-    If $g_bGotValues And $g_iMsgCount > 0 Then
-        Exit 0
+
+    Local $bValues = ($g_bGotValues And $g_iMsgCount > 0)
+    If $bValues Then
+        ConsoleWrite("PASS values arrived from the poller - " & $g_iMsgCount & " message(s)" & @CRLF)
     Else
-        Exit 1
+        ConsoleWrite("FAIL values arrived from the poller - " & $g_iMsgCount & " message(s)" & @CRLF)
     EndIf
-EndFunc
+    If $iError = 0 And $iSize > 0 Then
+        ConsoleWrite("PASS scriptinjection.png written - " & $iSize & " bytes" & @CRLF)
+    Else
+        ConsoleWrite("FAIL scriptinjection.png written - error " & $iError & ", " & $iSize & " bytes" & @CRLF)
+    EndIf
+    If $bValues And $iError = 0 And $iSize > 0 Then
+        ConsoleWrite("RESULT: ALL CHECKS PASSED" & @CRLF)
+        Exit 0
+    EndIf
+    ConsoleWrite("RESULT: CHECK(S) FAILED" & @CRLF)
+    ; No picture fails the proof all the same; the code tells it from no value
+    If $bValues Then Exit 2
+    Exit 1
+EndFunc   ; ==> _ProofResult
 
 ; ===============================================================================================================================
 ; Demo page: it only updates two plain JavaScript variables. It never calls
@@ -140,12 +176,13 @@ Func _BuildDemoHtml()
     $sHtml &= 'body{font-family:Segoe UI,Arial,sans-serif;background:#16202e;color:#e8eaf0;margin:0;padding:26px 30px}'
     $sHtml &= 'h2{margin:0 0 6px 0;font-weight:600}'
     $sHtml &= '.note{color:#93a3ba;font-size:13px;margin-bottom:22px}'
-    $sHtml &= '.box{display:inline-block;background:#1e2c40;border:1px solid #2f4258;border-radius:6px;padding:14px 22px;margin-right:14px}'
-    $sHtml &= '.box span{color:#93a3ba;font-size:12px;display:block}'
-    $sHtml &= '.box b{font-size:26px;color:#7fd88f}'
+    $sHtml &= '.box{display:inline-block;background:#1e2c40;border:1px solid #2f4258;border-radius:6px;padding:18px 28px;margin-right:14px}'
+    $sHtml &= '.box span{color:#93a3ba;font-size:13px;display:block}'
+    $sHtml &= '.box b{font-size:40px;line-height:1.2;color:#7fd88f}'
     $sHtml &= '</style></head><body>'
     $sHtml &= '<h2>Page values</h2>'
-    $sHtml &= '<div class="note">This page never calls window.chrome.webview.postMessage. The values below arrive in AutoIt only because the UDF injected a poller into this document.</div>'
+    $sHtml &= '<div class="note">This page never calls window.chrome.webview.postMessage.<br>'
+    $sHtml &= 'The values below reach AutoIt only because the UDF injected a poller into this document.</div>'
     $sHtml &= '<div class="box"><span>speed (km/h)</span><b id="speed">0</b></div>'
     $sHtml &= '<div class="box"><span>dist (m)</span><b id="dist">0</b></div>'
     $sHtml &= '<script>'

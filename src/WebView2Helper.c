@@ -26,12 +26,16 @@ static const GUID IID_ICoreWebView2Controller =
 static const GUID IID_ICoreWebView2 =
     {0x76eceacb, 0x0462, 0x4d94, {0xac, 0x83, 0x42, 0x3a, 0x67, 0x93, 0x77, 0x5e}};
 
-/* Window message IDs for AutoIt communication */
-#define WM_WV2_ENVIRONMENT_CREATED  (WM_USER + 100)
-#define WM_WV2_CONTROLLER_CREATED   (WM_USER + 101)
-#define WM_WV2_NAVIGATION_COMPLETED (WM_USER + 102)
-#define WM_WV2_WEB_MESSAGE_RECEIVED (WM_USER + 103)
-#define WM_WV2_SCRIPT_COMPLETED     (WM_USER + 104)
+/* Window message IDs for AutoIt communication
+ * These have to be the ones Include/WebView2_Callbacks.au3 listens for
+ * ($WM_WV2_*). WM_APP, not WM_USER: the UDF reads WM_APP. A helper that
+ * posts on WM_USER is not read - the waits time out, and a creation the
+ * runtime refused looks like one that never answered. */
+#define WM_WV2_ENVIRONMENT_CREATED  (WM_APP + 100)
+#define WM_WV2_CONTROLLER_CREATED   (WM_APP + 101)
+#define WM_WV2_NAVIGATION_COMPLETED (WM_APP + 102)
+#define WM_WV2_WEB_MESSAGE_RECEIVED (WM_APP + 103)
+#define WM_WV2_SCRIPT_COMPLETED     (WM_APP + 104)
 
 /* Global state */
 static HWND g_hNotifyWnd = NULL;
@@ -39,7 +43,19 @@ static void* g_pEnvironment = NULL;
 static void* g_pController = NULL;
 static void* g_pWebView2 = NULL;
 static CRITICAL_SECTION g_cs;
+static BOOL g_bCriticalSectionReady = FALSE;
 static BOOL g_bInitialized = FALSE;
+
+/* Every handler locks g_cs. One can be had, and called, without
+ * WV2Helper_Initialize and after WV2Helper_Cleanup, so the lock is made by
+ * whoever needs it first and stays for the process. The UDF calls from one
+ * thread; a first call from two threads at once is not guarded. */
+static void EnsureCriticalSection(void) {
+    if (!g_bCriticalSectionReady) {
+        InitializeCriticalSection(&g_cs);
+        g_bCriticalSectionReady = TRUE;
+    }
+}
 
 /* Forward declarations */
 typedef struct EnvironmentHandler EnvironmentHandler;
@@ -383,7 +399,7 @@ static void* ScriptHandler_VTable[] = {
 
 __declspec(dllexport) BOOL __stdcall WV2Helper_Initialize(HWND hNotifyWnd) {
     if (!g_bInitialized) {
-        InitializeCriticalSection(&g_cs);
+        EnsureCriticalSection();
         g_bInitialized = TRUE;
     }
     g_hNotifyWnd = hNotifyWnd;
@@ -411,12 +427,12 @@ __declspec(dllexport) void __stdcall WV2Helper_Cleanup(void) {
         }
 
         LeaveCriticalSection(&g_cs);
-        DeleteCriticalSection(&g_cs);
         g_bInitialized = FALSE;
     }
 }
 
 __declspec(dllexport) void* __stdcall WV2Helper_CreateEnvironmentHandler(HWND hNotifyWnd) {
+    EnsureCriticalSection();
     EnvironmentHandler* pHandler = (EnvironmentHandler*)malloc(sizeof(EnvironmentHandler));
     if (pHandler == NULL) return NULL;
 
@@ -428,6 +444,7 @@ __declspec(dllexport) void* __stdcall WV2Helper_CreateEnvironmentHandler(HWND hN
 }
 
 __declspec(dllexport) void* __stdcall WV2Helper_CreateControllerHandler(HWND hNotifyWnd) {
+    EnsureCriticalSection();
     ControllerHandler* pHandler = (ControllerHandler*)malloc(sizeof(ControllerHandler));
     if (pHandler == NULL) return NULL;
 
@@ -439,6 +456,7 @@ __declspec(dllexport) void* __stdcall WV2Helper_CreateControllerHandler(HWND hNo
 }
 
 __declspec(dllexport) void* __stdcall WV2Helper_CreateNavigationHandler(HWND hNotifyWnd) {
+    EnsureCriticalSection();
     NavigationHandler* pHandler = (NavigationHandler*)malloc(sizeof(NavigationHandler));
     if (pHandler == NULL) return NULL;
 
@@ -450,6 +468,7 @@ __declspec(dllexport) void* __stdcall WV2Helper_CreateNavigationHandler(HWND hNo
 }
 
 __declspec(dllexport) void* __stdcall WV2Helper_CreateWebMessageHandler(HWND hNotifyWnd) {
+    EnsureCriticalSection();
     WebMessageHandler* pHandler = (WebMessageHandler*)malloc(sizeof(WebMessageHandler));
     if (pHandler == NULL) return NULL;
 
@@ -461,6 +480,7 @@ __declspec(dllexport) void* __stdcall WV2Helper_CreateWebMessageHandler(HWND hNo
 }
 
 __declspec(dllexport) void* __stdcall WV2Helper_CreateScriptHandler(HWND hNotifyWnd) {
+    EnsureCriticalSection();
     ScriptHandler* pHandler = (ScriptHandler*)malloc(sizeof(ScriptHandler));
     if (pHandler == NULL) return NULL;
 

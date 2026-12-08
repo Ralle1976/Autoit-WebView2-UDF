@@ -579,5 +579,27 @@ Func _WV2COM_Uninitialize()
 EndFunc
 
 ; ===============================================================================================================================
+; The Instance Argument of the Public Functions
+; ===============================================================================================================================
+
+; #FUNCTION# ====================================================================================================================
+; Name ..........: __WV2_ArrayElement
+; Description ...: An element of the array of _WebView2_Create, or the value itself when it is no array
+; Syntax ........: __WV2_ArrayElement($vValue, $iElement)
+; Return values .: An array with at least $iElement + 1 elements in one dimension answers its element $iElement,
+;                  anything that is no array answers itself, a damaged array (too short, more than one
+;                  dimension) answers 0
+; Author ........: Ralle1976
+; Remarks .......: It lives in this file because every file with public functions includes it, also when the
+;                  user includes that file on its own (WebView2_Dom.au3, WebView2_Dialog.au3). The callers
+;                  refuse the 0 like a missing instance, so a damaged array ends as error 1.
+; ===============================================================================================================================
+Func __WV2_ArrayElement($vValue, $iElement)
+    If Not IsArray($vValue) Then Return $vValue
+    If UBound($vValue) <= $iElement Or UBound($vValue, 2) <> 0 Then Return 0
+    Return $vValue[$iElement]
+EndFunc   ; ==> __WV2_ArrayElement
+
+; ===============================================================================================================================
 ; End of WebView2_COM.au3
 ; ===============================================================================================================================

@@ -150,6 +150,10 @@ WebView2-UDF/
 │   ├── WebView2_Native.au3
 │   ├── WebView2_Runtime.au3
 │   ├── WebView2_Callbacks.au3
+│   ├── WebView2_Events.au3
+│   ├── WebView2_CreateHandlers.au3
+│   ├── WebView2_Notify.au3
+│   ├── WebView2_UserDataFolder.au3
 │   ├── WebView2_COM.au3
 │   ├── WebView2_Execute.au3
 │   ├── WebView2_Json.au3

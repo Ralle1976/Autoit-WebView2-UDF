@@ -1,6 +1,7 @@
 #include-once
 #include "WebView2_COM.au3"
 #include "WebView2_Callbacks.au3"
+#include "WebView2_Events.au3"
 
 ; #INDEX# =======================================================================================================================
 ; Title .........: WebView2_Dialog
@@ -32,10 +33,6 @@
 
 ; The policy: False dismisses, True accepts, a function name decides per dialog
 Global $__g_vWV2DIALOG_Callback = False
-
-; Instances whose ScriptDialogOpening event is registered (one event per instance)
-Global $__g_aWV2DIALOG_EventOn[1]
-Global $__g_iWV2DIALOG_EventCount = 0
 
 ; The event handler object: one per process, kept alive for the process lifetime
 Global $__g_hWV2_CB_Dialog_QI = 0
@@ -104,10 +101,7 @@ Global $__g_tWV2_DialogHandler = 0
 ; ===============================================================================================================================
 Func _WebView2_SetScriptDialogCallback($vWebView2, $vCallback = False)
     Local $pWebView2 = $vWebView2
-    If IsArray($pWebView2) Then
-        If UBound($pWebView2) < 3 Or UBound($pWebView2, 2) <> 0 Then Return SetError(1, 1, False)
-        $pWebView2 = $pWebView2[2]
-    EndIf
+    $pWebView2 = __WV2_ArrayElement($pWebView2, 2)
     If Not IsPtr($pWebView2) Or $pWebView2 = 0 Then Return SetError(1, 1, False)
 
     ; Validate before touching the instance: a refused call must change nothing
@@ -134,14 +128,14 @@ Func _WebView2_SetScriptDialogCallback($vWebView2, $vCallback = False)
     Local $aPut = DllCallAddress("long", $pPutDefault, "ptr", $pSettings, "bool", False)
     If @error Or $aPut[0] <> $WV2_S_OK Then Return SetError(2, 1, False)
 
-    If Not _WV2DIALOG_IsEventRegistered($pWebView2) Then
+    If Not _WV2EV_Has($pWebView2, $WV2_EVENT_DIALOG) Then
         If Not _WV2DIALOG_AddEvent($pWebView2) Then
             ; Leave no half-set state: without the event the runtime would swallow
             ; dialogs silently, which is worse than the old dialog
             DllCallAddress("long", $pPutDefault, "ptr", $pSettings, "bool", $bOldValue)
             Return SetError(2, 2, False)
         EndIf
-        _WV2DIALOG_MarkEvent($pWebView2)
+        _WV2EV_Add($pWebView2, $WV2_EVENT_DIALOG)
     EndIf
 
     $__g_vWV2DIALOG_Callback = $vCallback
@@ -151,20 +145,15 @@ EndFunc   ; ==> _WebView2_SetScriptDialogCallback
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: __WV2DIALOG_IsValidCallback
 ; Description ...: Internal: is the policy either a boolean or a defined AutoIt function?
-; Remarks .......: AutoIt 3.3.16.1 has no lookup "is this text a function name"; IsFunc
-;                  takes a function object. A plain identifier is validated first, then
-;                  Execute turns it into the object IsFunc expects. The guard keeps both
-;                  Execute and Call free of anything that is not a function name.
+; Remarks .......: A function name goes through the same check as the navigation and
+;                  the message callback, _WV2EV_IsCallback. Unlike those, "" is no
+;                  policy here: a shared policy of "" would switch the dialogs of every
+;                  instance off.
 ; ===============================================================================================================================
 Func __WV2DIALOG_IsValidCallback($vCallback)
     If IsBool($vCallback) Then Return True
     If Not IsString($vCallback) Or $vCallback = "" Then Return False
-    ; A function name is letters, digits and underscores; nothing else may reach Execute
-    If Not StringRegExp($vCallback, "^[A-Za-z_][A-Za-z0-9_]*\z") Then Return False
-
-    Local $bIsFunc = Execute("IsFunc(" & $vCallback & ")")
-    If @error Then Return False
-    Return ($bIsFunc = 1)
+    Return _WV2EV_IsCallback($vCallback)
 EndFunc   ; ==> __WV2DIALOG_IsValidCallback
 
 ; #FUNCTION# ====================================================================================================================
@@ -208,29 +197,6 @@ Func _WV2DIALOG_AddEvent($pWebView2)
     If @error Or $aResult[0] <> $WV2_S_OK Then Return SetError(1, 0, False)
     Return True
 EndFunc   ; ==> _WV2DIALOG_AddEvent
-
-; #FUNCTION# ====================================================================================================================
-; Name ..........: _WV2DIALOG_IsEventRegistered
-; Description ...: Internal: is the dialog event registered on this instance already?
-; ===============================================================================================================================
-Func _WV2DIALOG_IsEventRegistered($pWebView2)
-    For $i = 0 To $__g_iWV2DIALOG_EventCount - 1
-        If $__g_aWV2DIALOG_EventOn[$i] = $pWebView2 Then Return True
-    Next
-    Return False
-EndFunc   ; ==> _WV2DIALOG_IsEventRegistered
-
-; #FUNCTION# ====================================================================================================================
-; Name ..........: _WV2DIALOG_MarkEvent
-; Description ...: Internal: remember that the dialog event is registered on this instance
-; Remarks .......: A second add_ would fire the callback twice for one dialog
-; ===============================================================================================================================
-Func _WV2DIALOG_MarkEvent($pWebView2)
-    If $__g_iWV2DIALOG_EventCount >= UBound($__g_aWV2DIALOG_EventOn) Then _
-            ReDim $__g_aWV2DIALOG_EventOn[$__g_iWV2DIALOG_EventCount + 1]
-    $__g_aWV2DIALOG_EventOn[$__g_iWV2DIALOG_EventCount] = $pWebView2
-    $__g_iWV2DIALOG_EventCount += 1
-EndFunc   ; ==> _WV2DIALOG_MarkEvent
 
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _WV2DIALOG_CreateHandler

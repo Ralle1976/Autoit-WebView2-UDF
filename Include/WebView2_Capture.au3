@@ -54,7 +54,7 @@
 ; ===============================================================================================================================
 Func _WebView2_CapturePreview($vWebView2, $sFilePath, $iFormat = $COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, $iTimeout = 10000)
     ; Accept both the _WebView2_Create array and a raw ICoreWebView2 pointer
-    If IsArray($vWebView2) And UBound($vWebView2) >= 3 Then $vWebView2 = $vWebView2[2]
+    $vWebView2 = __WV2_ArrayElement($vWebView2, 2)
     If Not IsPtr($vWebView2) Or $vWebView2 = 0 Then Return SetError(1, 3, False)
     If $iFormat <> $COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG _
         And $iFormat <> $COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG Then Return SetError(1, 1, False)
@@ -154,9 +154,13 @@ EndFunc
 ; Internal: release our stream reference and optionally free the backing block
 ; ===============================================================================================================================
 Func __WV2_ReleaseCaptureStream($pStream, $hGlobal = 0)
-    ; The IUnknown wrapper has no struct parameters, so it is safe to call;
-    ; Release drops our reference without marshalling pitfalls
-    Local $oStream = ObjCreateInterface($pStream, $sIID_IUnknown, "QueryInterface hresult(ptr;ptr*);AddRef ulong();Release ulong();")
-    If IsObj($oStream) Then $oStream.Release()
+    ; One Release for the reference CreateStreamOnHGlobal handed out, straight through
+    ; the vtable. An ObjCreateInterface wrapper takes that reference over without AddRef
+    ; and releases it when its variable goes out of scope, so the extra Release through
+    ; the wrapper destroyed the stream twice.
+    ; Release is at index 2
+    Local $tVTable = DllStructCreate("ptr", $pStream)
+    Local $tMethods = DllStructCreate("ptr[4]", DllStructGetData($tVTable, 1))
+    DllCallAddress("ulong", DllStructGetData($tMethods, 1, 3), "ptr", $pStream)
     If $hGlobal <> 0 Then DllCall("kernel32.dll", "handle", "GlobalFree", "handle", $hGlobal)
 EndFunc

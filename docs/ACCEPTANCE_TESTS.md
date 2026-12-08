@@ -70,9 +70,21 @@ die Demo-Seite ist `PageInteraction_Page.au3`.
 | AT-33 | `scriptdialogs.png` | ein frischer, kontextloser Betrachter vergibt `PASS` gegen `DESIGN.md`, kein `REJECT: AI-SLOP` | S-DLG-D-1 |
 | AT-34 | 15-Minuten-Test von Hand | eine Zeile beantwortet die Dialoge des Beispiels; das Formular lässt sich ausfüllen, ohne dass ein Dialog hängt | SPEC_WALL § 9.1 |
 
+## F — Wave 4: zwei Instanzen, Erzeugung, Instanz-Argument
+
+| ID | Prüfung | Erwartet | Spez |
+|---|---|---|---|
+| AT-35 | `python scripts/run_checks.py --au3check <Au3Check.exe> --autoit3 <AutoIt3.exe>` | „AutoIt self-tests" green: ten files, among them Argument, Bounds, Capture, Creation, Instance and MessageQueue; none of them needs a browser | — |
+| AT-36 | `AutoIt3_x64.exe Examples/Example_TwoInstances.au3 /proof <Verzeichnis>` | Exit-Code 0; 82 `PASS`-Zeilen, keine `FAIL`-Zeile; `report.txt` endet mit `RESULT: ALL CHECKS PASSED` | — |
+| AT-37 | dasselbe mit `/nohelper` | Exit-Code 0; 83 `PASS`-Zeilen | — |
+| AT-38 | dasselbe mit `AutoIt3.exe` (x86), mit und ohne `/nohelper` | Exit-Code 0 und dieselben Zahlen | — |
+| AT-39 | `Example_LiveSmoke.au3 <Verzeichnis>`, x64 und x86, mit und ohne `/nohelper` | Exit-Code 0; 16 `PASS`-Zeilen; die `INFO`-Zeilen nennen die Dauer der Ordner-Prüfung (Fehler 7), der verweigerten und der erfolgreichen Erzeugung | — |
+| AT-40 | Regression | PageInteraction 121 und ScriptDialogs 51 `PASS`-Zeilen, Exit-Code 0; `Example_ScriptInjection.au3 /proof` und `Example_WebMessage.au3 /proof` grün | — |
+| AT-41 | `twoinstances.png`, `livesmoke-proof.png`, `scriptdialogs-proof.png`, `scriptinjection-proof.png` | ein frischer, kontextloser Betrachter vergibt `PASS` gegen `DESIGN.md`, kein `REJECT: AI-SLOP` | — |
 
 
 ## Beleg
 
 Die Ergebnisse des Laufs stehen in `docs/RELEASE_CHECKLIST.md` und in
-`docs/wave-3-Autoit-WebView2-UDF.md`.
+`docs/wave-3-Autoit-WebView2-UDF.md`; die der zwei Instanzen, der Erzeugung und des
+Instanz-Arguments in `docs/wave-4-Autoit-WebView2-UDF.md`.

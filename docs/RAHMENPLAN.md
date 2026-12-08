@@ -53,8 +53,8 @@ Gemessen wird an zwei realen Referenzprodukten:
 | Prio | Lücke | Status |
 |---|---|---|
 | P1 | Seiten-Interaktion (warten, lesen, schreiben, klicken) und Dekoder für Script-Ergebnisse | **Wave 3 — dieser Meilenstein** |
-| P1 | Console-Rauschen: Trace-Zeilen je `_WebView2_ExecuteScript`-Aufruf | **Wave 3** |
-| P1 | Die AutoIt-Seite hat keine ausführbaren Tests, nur eine Syntaxprüfung | **Wave 3 — Grundstein** (Runner + Selbsttests) |
+| P1 | Console-Rauschen: Trace-Zeilen je `_WebView2_ExecuteScript`-Aufruf | erledigt in Wave 3: gemeldet wird nur ein gescheitertes Script und ein verworfenes verspätetes Ergebnis |
+| P1 | Die AutoIt-Seite hat keine ausführbaren Tests, nur eine Syntaxprüfung | Grundstein in Wave 3; zehn Selbsttests mit 561 Prüfungen je Architektur in der Test-Welle (`tests/README.md`) |
 | P2 | Script-Dialoge (`alert` / `confirm` / `prompt` blockieren die Seite) | **Wave 4 — erste Funktion in diesem Branch** |
 | P2 | `NewWindowRequested` (`target="_blank"`), Abbruch in `NavigationStarting` | offen |
 | P2 | Globale Singletons: ein verspätetes Ergebnis nach einem Timeout kann beim rohen `_WebView2_ExecuteScript` als Ergebnis des nächsten Aufrufs zurückkommen (gemessen). Die Funktionen der Seiten-Interaktion sind durch die Nummer im Ergebnis geschützt. Fix-Skizze: vor jedem Start einmal Nachrichten pumpen und eine bereits fertige Antwort verwerfen; das schließt nur die Lage „Antwort liegt schon bereit". Ein Script, das noch läuft, ist ohne Kennzeichnung nicht von dem des eigenen Aufrufs zu unterscheiden | dokumentiert in Funktions-Doku und `SECURITY.md`; Fix offen |
@@ -88,14 +88,18 @@ WebView2_Runtime.au3       Runtime-Erkennung
 WebView2_Script.au3        Script in jedes Dokument injizieren
 WebView2_DomScripts.au3    Script-Templates und Zuordnung der Ergebnisse  → Json
 WebView2_Dom.au3           Seiten-Interaktion                            → Execute, DomScripts
-WebView2_Dialog.au3        Skript-Dialoge beantworten                   → Callbacks, COM
+WebView2_Dialog.au3        Skript-Dialoge beantworten                   → Callbacks, COM, Events
+WebView2_Events.au3        Tabelle: welches gemeinsame Ereignis ist auf welcher Instanz registriert   → COM, Callbacks
+WebView2_Notify.au3        Fenster der UDF, auf dem die Helfer-DLL meldet, wie eine Erzeugung endete   → Callbacks
+WebView2_CreateHandlers.au3   Empfänger für Umgebung und Controller      → COM, Callbacks, Notify
+WebView2_UserDataFolder.au3   Blick auf den Benutzerdaten-Ordner, bevor die Erzeugung die Runtime startet   (keine Abhängigkeit)
 WebView2_Native.au3        Schirm: bindet alle Module ein
 ```
 
 Der Pfeil zeigt, wen ein Modul einbindet. Der Graph ist azyklisch. Neue Module werden
 unterhalb von `WebView2_Native.au3` angesiedelt und dort eingebunden; `WebView2_Native.au3`
-und `WebView2_Callbacks.au3` sind historisch gewachsen und größer als 500 Zeilen — neuen
-Code nehmen sie nicht mehr auf, nur Umzüge heraus.
+und `WebView2_Callbacks.au3` sind historisch gewachsen und größer als 500 Zeilen, `WebView2_COM.au3`
+mittlerweile auch — neuen Code nehmen sie nicht mehr auf, nur Umzüge heraus.
 
 ## 5. Nicht-Ziele
 
@@ -111,8 +115,8 @@ Code nehmen sie nicht mehr auf, nur Umzüge heraus.
 | Meilenstein | Inhalt | Stand |
 |---|---|---|
 | Wave 2 | Script-Injection, Value-Poller | abgeschlossen |
-| Wave 3 | Seiten-Interaktion, JSON-Dekoder, Schicht für Script-Ausführung, Grundstein AutoIt-Selbsttests | dieser Branch |
-| Wave 4 | Script-Dialoge (fertig in diesem Branch), `NewWindowRequested`, `NavigationStarting` | teilweise |
+| Wave 3 | Seiten-Interaktion, JSON-Dekoder, Schicht für Script-Ausführung, Grundstein AutoIt-Selbsttests | abgeschlossen |
+| Wave 4 | Script-Dialoge, zwei Instanzen in einem Prozess, Erzeugung ohne Hängbleiben (Test-Welle: zehn Selbsttests, Live-Matrix x64 und x86); `NewWindowRequested`, `NavigationStarting` offen | teilweise |
 | Release | Tag v2.1.0 | Entscheidung des Maintainers; kein automatisches Publish |
 
 ## 7. Kritik und Entscheidungen

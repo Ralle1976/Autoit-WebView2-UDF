@@ -306,10 +306,7 @@ EndFunc   ; ==> _WebView2_ClickElement
 Func _WV2DOM_Ptr($vWebView2, $sSelector)
     ; Accept the _WebView2_Create array (the ICoreWebView2 pointer is its third element)
     ; or a raw ICoreWebView2 pointer
-    If IsArray($vWebView2) Then
-        If UBound($vWebView2) < 3 Or UBound($vWebView2, 2) <> 0 Then Return SetError(1, 1, 0)
-        $vWebView2 = $vWebView2[2]
-    EndIf
+    $vWebView2 = __WV2_ArrayElement($vWebView2, 2)
     If Not IsPtr($vWebView2) Or $vWebView2 = 0 Then Return SetError(1, 1, 0)
     If Not IsString($sSelector) Or $sSelector == "" Then Return SetError(1, 2, 0)
     Return SetError(0, 0, $vWebView2)

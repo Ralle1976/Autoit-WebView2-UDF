@@ -19,22 +19,24 @@
 ; message counts.
 ; ===============================================================================================================================
 
+; /proof runs the example without a person: nothing may wait for a click
+Global $g_bProof = ($CmdLine[0] >= 1 And $CmdLine[1] = "/proof")
+
 ; Check for Runtime
 If Not _WebView2_IsRuntimeInstalled() Then
-    MsgBox(0x10, "Error", "WebView2 Runtime is not installed!" & @CRLF & @CRLF & _
-        "Please download from:" & @CRLF & _
-        "https://developer.microsoft.com/en-us/microsoft-edge/webview2/")
+    If Not $g_bProof Then MsgBox(0x10, "Error", "WebView2 Runtime is not installed!" & @CRLF & @CRLF & _
+            "Please download from:" & @CRLF & _
+            "https://developer.microsoft.com/en-us/microsoft-edge/webview2/")
     Exit 1
 EndIf
 
 ; Check for WebView2Loader.dll
 If Not _WebView2_GetLoaderDll() Then
-    MsgBox(0x10, "Error", "WebView2Loader.dll not found!" & @CRLF & @CRLF & _
-        "Please run bin\extract_dll.bat to extract it from the NuGet package.")
+    If Not $g_bProof Then MsgBox(0x10, "Error", "WebView2Loader.dll not found!" & @CRLF & @CRLF & _
+            "Please run bin\extract_dll.bat to extract it from the NuGet package.")
     Exit 1
 EndIf
 
-Global $g_bProof = ($CmdLine[0] >= 1 And $CmdLine[1] = "/proof")
 Global $g_iCbCount = 0      ; messages received through the callback mode
 Global $g_iPollCount = 0    ; messages received through the poll mode
 Global $g_sLastPollMsg = ""

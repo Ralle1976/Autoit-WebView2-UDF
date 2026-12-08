@@ -29,6 +29,13 @@ Global $g_aDialogMessage[16]
 Global $g_aDialogUri[16]
 Global $g_aDialogDefault[16]
 
+; What the page read under each policy: one row for the picture, taken where the
+; checks read it. The values stand on the page for everyone to see, so the rows may
+; carry them where a report line may not.
+Global $g_iPolicyRows = 0
+Global $g_aPolicyLabel[8]
+Global $g_aPolicyValue[8]
+
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _ScriptDialogs_RunProof
 ; Description ...: Runs every check against the loaded demo page and leaves the result on the page
@@ -39,6 +46,7 @@ Func _ScriptDialogs_RunProof($aWebView2, $sSink)
     $g_sProofSink = $sSink
     $g_iProofFailed = 0
     $g_iProofPassed = 0
+    $g_iPolicyRows = 0
 
     _ProofInvalidInput($aWebView2)
     _ProofDismiss($aWebView2)
@@ -47,9 +55,11 @@ Func _ScriptDialogs_RunProof($aWebView2, $sSink)
     _ProofHostileMessage($aWebView2)
     _ProofDuringWait($aWebView2)
 
-    ; The result goes to the page for the screenshot
+    ; Both go to the page for the picture
+    _ProofShowPolicies($aWebView2)
+    Local $sDetail = "WebView2 " & _WebView2_GetVersion($aWebView2) & " - " & (@AutoItX64 ? "x64" : "x86")
     _WebView2_ExecuteScript($aWebView2, "markDialogs(" & $g_iProofPassed & "," & $g_iProofFailed & "," & _
-            _WebView2_JsonQuote(_WebView2_GetVersion($aWebView2)) & ")")
+            _WebView2_JsonQuote($sDetail) & ")")
     Return $g_iProofFailed
 EndFunc   ; ==> _ScriptDialogs_RunProof
 
@@ -101,6 +111,9 @@ Func _ProofDismiss($aWebView2)
     _ProofCheck("a click that opens prompt returns", $bClick, $iError, $iExtended, True, 0)
     _ProofMeasure("the prompt click did not wait for a human", $iMs < 3000, $iMs)
     _ProofCheck("prompt read null", _WebView2_GetElementText($aWebView2, "#prompt-out"), @error, @extended, "null", 0)
+
+    _ProofPolicy("no callback", "confirm " & _WebView2_GetElementText($aWebView2, "#confirm-out") & _
+            ", prompt " & _WebView2_GetElementText($aWebView2, "#prompt-out"))
 EndFunc   ; ==> _ProofDismiss
 
 ; #FUNCTION# ====================================================================================================================
@@ -121,6 +134,10 @@ Func _ProofAccept($aWebView2)
     _ProofCheck("an alert click returns", _WebView2_ClickElement($aWebView2, "#alert"), @error, @extended, True, 0)
     _ProofCheck("the script after alert ran", _WebView2_GetElementText($aWebView2, "#alert-out"), _
             @error, @extended, "after alert", 0)
+
+    _ProofPolicy("True", "confirm " & _WebView2_GetElementText($aWebView2, "#confirm-out") & _
+            ", prompt " & _WebView2_GetElementText($aWebView2, "#prompt-out") & _
+            ", alert " & _WebView2_GetElementText($aWebView2, "#alert-out"))
 EndFunc   ; ==> _ProofAccept
 
 ; #FUNCTION# ====================================================================================================================
@@ -159,6 +176,8 @@ Func _ProofCallback($aWebView2)
     _ProofCheck("the kind is alert", _ProofSame($g_aDialogKind[2], "alert"), 0, 0, True, 0)
     _ProofCheck("the script after alert ran", _WebView2_GetElementText($aWebView2, "#alert-out"), _
             @error, @extended, "after alert", 0)
+    _ProofPolicy("a function", "prompt " & _WebView2_GetElementText($aWebView2, "#prompt-out") & _
+            ", alert " & _WebView2_GetElementText($aWebView2, "#alert-out"))
 
     ; A callback that returns nothing dismisses
     _ProofCheck("a callback without a return value is accepted", _
@@ -166,6 +185,8 @@ Func _ProofCallback($aWebView2)
     _ProofCheck("a confirm click returns", _WebView2_ClickElement($aWebView2, "#order"), @error, @extended, True, 0)
     _ProofCheck("a callback without a return value dismisses", _
             _WebView2_GetElementText($aWebView2, "#confirm-out"), @error, @extended, "false", 0)
+    _ProofPolicy("a function without a return value", _
+            "confirm " & _WebView2_GetElementText($aWebView2, "#confirm-out"))
 EndFunc   ; ==> _ProofCallback
 
 ; #FUNCTION# ====================================================================================================================
@@ -187,6 +208,8 @@ Func _ProofHostileMessage($aWebView2)
     _ProofCheck("the hostile message arrives unchanged", _ProofSame($g_aDialogMessage[0], $sHostile), 0, 0, True, 0)
     _ProofCheck("a dismissal reaches the page", _WebView2_GetElementText($aWebView2, "#hostile-out"), _
             @error, @extended, "false", 0)
+    _ProofPolicy("a function, hostile message", _
+            "confirm " & _WebView2_GetElementText($aWebView2, "#hostile-out"))
 EndFunc   ; ==> _ProofHostileMessage
 
 ; #FUNCTION# ====================================================================================================================
@@ -212,7 +235,30 @@ Func _ProofDuringWait($aWebView2)
     _ProofMeasure("the wait used its budget", $iMs >= 1400 And $iMs < 4000, $iMs)
     _ProofCheck("the dialog was dismissed, the page ran on", _WebView2_GetElementText($aWebView2, "#timed-out"), _
             @error, @extended, "false", 0)
+    _ProofPolicy("no callback, during a wait", _
+            "confirm " & _WebView2_GetElementText($aWebView2, "#timed-out"))
 EndFunc   ; ==> _ProofDuringWait
+
+; ===============================================================================================================================
+; The rows of the picture: what the page read under each policy, in the order the
+; checks set them.
+; ===============================================================================================================================
+Func _ProofPolicy($sLabel, $sValue)
+    If $g_iPolicyRows >= UBound($g_aPolicyLabel) Then Return
+    $g_aPolicyLabel[$g_iPolicyRows] = $sLabel
+    $g_aPolicyValue[$g_iPolicyRows] = $sValue
+    $g_iPolicyRows += 1
+EndFunc   ; ==> _ProofPolicy
+
+; policyRows() of the page takes pairs of label and value
+Func _ProofShowPolicies($aWebView2)
+    Local $sRows = "", $i
+    For $i = 0 To $g_iPolicyRows - 1
+        If $i > 0 Then $sRows &= ","
+        $sRows &= "[" & _WebView2_JsonQuote($g_aPolicyLabel[$i]) & "," & _WebView2_JsonQuote($g_aPolicyValue[$i]) & "]"
+    Next
+    _WebView2_ExecuteScript($aWebView2, "policyRows([" & $sRows & "])")
+EndFunc   ; ==> _ProofShowPolicies
 
 ; ===============================================================================================================================
 ; The callback the checks register. It records every dialog and decides by message:

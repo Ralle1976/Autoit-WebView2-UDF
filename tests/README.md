@@ -108,15 +108,20 @@ Keeps the documented API surface and the UDF in sync in both directions:
 
 ## AutoIt self-tests (optional)
 
-`tests/au3/JsonSelfTest.au3`, `tests/au3/DomSelfTest.au3` and
-`tests/au3/DialogSelfTest.au3` execute the AutoIt functions that the source-level checks
-above can only read. They need an AutoIt installation and no browser:
+The ten `tests/au3/*SelfTest.au3` files execute the AutoIt functions that the
+source-level checks above can only read: the JSON quoting, the plumbing of the page
+scripts, the dialog rules, the event table, and — with `FakeComKit.au3` and
+`FakeInstanceKit.au3` standing in for the browser objects — the instance argument of
+the public functions, the bounds call, the stream of a capture, the creation, what
+belongs to one instance and the message queue of each. They need an AutoIt installation
+and no browser:
 
 ```bash
 python scripts/run_checks.py --au3check <Au3Check.exe> --autoit3 <AutoIt3.exe>
 ```
 
-Without `--autoit3` the step reports `SKIPPED` and the exit code stays 0.
+Without `--autoit3` the step reports `SKIPPED` and the exit code stays 0. The self-tests
+run with the interpreter that is passed; a second call with `AutoIt3_x64.exe` covers x64.
 
 ## Adding tests
 

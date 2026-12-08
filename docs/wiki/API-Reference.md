@@ -2,6 +2,11 @@
 
 Complete documentation of all WebView2 UDF functions.
 
+Every function names the control it works on the same way: with the array returned
+by `_WebView2_Create()` or with the raw interface pointer. An array that is too short or
+two-dimensional is refused with `@error = 1` before anything is called. A value that is
+neither is not checked by every function: pass a pointer.
+
 ---
 
 ## Runtime Functions (WebView2_Runtime.au3)
@@ -204,11 +209,16 @@ Local $aWebView = _WebView2_Create($hWnd, $iX, $iY, $iWidth, $iHeight [, $sUserD
   - `$aWebView[0]` = Environment handle
   - `$aWebView[1]` = Controller handle
   - `$aWebView[2]` = WebView handle
-- Failure: Sets @error
+- Failure: 0 and sets @error
   - 1 = WebView2Loader.dll not found
   - 2 = Runtime not installed
   - 3 = Environment creation failed
-  - 4 = Controller creation timeout
+  - 4 = Controller creation failed
+  - 5 = Failed to get the WebView2 interface
+  - 6 = Called again from inside a WebView2 callback while a creation was waiting
+  - 7 = The user data folder is a file or lies below one
+- `@extended` of error 3 and 4: `2` = the step did not answer within 60 seconds; any
+  other value = the HRESULT of the runtime (a refused creation answers at once)
 
 **Example:**
 ```autoit
@@ -307,7 +317,9 @@ EndIf
 **Notes:**
 - Requires no helper DLL - the handler is AutoIt-native, same technique as `_WebView2_CapturePreview`
 - Requires AutoIt 3.3.16.1+ (uses `IsPtr`)
-- For multiple WebView2 instances, the completion state is shared (last completed navigation wins)
+- For several WebView2 instances: the completion flag belongs to the instance that is
+  passed, so two instances can navigate at the same time and each waits for its own
+  navigation
 
 ---
 
@@ -639,9 +651,14 @@ Local $bOk = _WebView2_SetMessageCallback($aWebView, "_OnWebMessage")
 **Notes:**
 - AutoIt-native `ICoreWebView2WebMessageReceivedEventHandler` (direct vtable
   call, `add_WebMessageReceived` at index 34) — no helper DLL required
+- The callback belongs to the instance it is set on: a second instance gets its own
+  and is called only for the messages of its own page
+- The callback is passed by name or as a function reference; `False` or `""` removes
+  it, `True` is refused with error 1
 - Register the callback before navigating so early messages are not missed
-- Incoming messages are also stored in an internal queue, so polling with
-  `_WebView2_PollWebMessage` works independently of the callback
+- Every message is also queued for its instance, so polling with
+  `_WebView2_PollWebMessage` works without a callback — register a callback **or**
+  poll, doing both receives each message twice
 - See the JavaScript Communication page for the full pattern
 
 ---
@@ -703,6 +720,12 @@ EndFunc
 **Return Value:**
 - `True` - Callback registered and event handler attached
 - `False` - Registration failed (@error 1 invalid input, 2 handler registration failed)
+
+**Notes:**
+- The callback belongs to the instance it is set on: it runs for the navigations of
+  this instance only, and a second instance can call a function of its own
+- The callback is passed by name or as a function reference; `False` or `""` removes
+  it, `True` is refused with error 1
 
 ---
 
@@ -1531,12 +1554,18 @@ writes a report and a screenshot.
 
 ## Error Codes Summary
 
-| Code | Constant | Description |
-|------|----------|-------------|
-| 1 | ERR_DLL_NOT_FOUND | WebView2Loader.dll not found |
-| 2 | ERR_RUNTIME_NOT_INSTALLED | WebView2 Runtime not installed |
-| 3 | ERR_ENVIRONMENT_FAILED | Environment creation failed |
-| 4 | ERR_CONTROLLER_TIMEOUT | Controller creation timeout |
+| Code | Description |
+|------|-------------|
+| 1 | WebView2Loader.dll not found |
+| 2 | WebView2 Runtime not installed |
+| 3 | Environment creation failed |
+| 4 | Controller creation failed |
+| 5 | Failed to get the WebView2 interface |
+| 6 | Called again from inside a WebView2 callback while a creation was waiting |
+| 7 | The user data folder is a file or lies below one (refused before the runtime is started) |
+
+For error 3 and 4, `@extended = 2` means the step did not answer within 60 seconds; any
+other value is the HRESULT of the runtime.
 
 These are the codes of `_WebView2_Create`. The page interaction functions use their own
 scheme - see the table at the top of [Page Interaction](#page-interaction-webview2_domau3) -
