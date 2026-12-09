@@ -121,6 +121,23 @@ die Demo-Seite ist `PageInteraction_Page.au3`.
 | AT-64 | Gates | `run_checks.py --au3check --autoit3` und `node tests/run-tests.js` grün; die Oberflächen-Prüfung zählt die neue Funktion: 19 UDF-Dateien, 51 Funktionen ↔ 55 README-Zeilen ↔ 51 Wiki-Abschnitte; 14 Selbsttests mit 761 Prüfungen je Architektur | — |
 | AT-65 | `framenavigation-proof.png` und `scriptqueue-proof.png` | ein frischer, kontextloser Betrachter vergibt `PASS` gegen `DESIGN.md`, kein `REJECT: AI-SLOP`; die Pixel tragen die Tokens der `DESIGN.md` und die Seite zeigt die gemessenen Werte | — |
 
+## J — Nächste Welle (Entwurf, geplant)
+
+Diese Prüfungen werden mit der Umsetzung verbindlich und müssen vor dem Fix
+fehlschlagen (Rot-Beleg-Pflicht). Spez: `SPEC_WALL.md` § 13; Grundlage:
+`LANDKARTE.md`.
+
+| ID | Prüfung | Erwartet | Spez |
+|---|---|---|---|
+| AT-66 | `tests/au3/FrameNavigationSelfTest.au3` erweitert (ohne Browser) | die Rahmenliste trägt Name und Zeiger je Rahmen; der Rückruf bekommt den Namen zeichengleich als viertes Argument — inklusive Anführungszeichen, Zeilenumbruch, Unicode; ein namenloser Rahmen liefert `""`; zwei Rahmen desselben Namens werden beide durchgereicht; der Rückruf des obersten Dokuments bleibt bei drei Argumenten; abgelehnte Eingaben (1/1, 1/2) unverändert | S-FNAV-7 … S-FNAV-10 |
+| AT-67 | `AutoIt3_x64.exe Examples/Example_FrameNavigation.au3 /proof <Verzeichnis>` erweitert | Exit-Code 0; der benannte Rahmen wird über die Rückruf-Entscheidung zugelassen, der namenlose abgebrochen; die Status-Leiste zeigt Name und Adresse; die PASS-Zahl der neuen Prüfungen wird hier festgehalten; `framenavigation.png` beginnt mit `89504E47` | S-FNAV-D-4 |
+| AT-68 | dasselbe mit `AutoIt3.exe` (x86) | Exit-Code 0 und dieselben PASS-Zahlen | S-FNAV-D-4 |
+| AT-69 | `tests/au3/ScriptQueueSelfTest.au3` erweitert (ohne Browser) | `_WebView2_ScriptQueuePending()` zählt offene Zeilen und fällt nach Antworten auf 0; eine beantwortete aufgegebene Zeile räumt `_WebView2_Pump()` ab, ohne dass ein neuer Aufruf nötig ist; `_WebView2_Pump()` ohne WebView2 liefert 0 ohne Fehler | S-SQ-8, S-PUMP-1 … S-PUMP-4 |
+| AT-70 | `Examples/Example_ScriptQueue.au3 /proof` erweitert | der eigene Nachrichtenkreis des Beispiels ruft `_WebView2_Pump()` und empfängt den asynchronen Rückruf (Rezept Issue #1); das Readout zeigt die offenen Zeilen; Exit-Code 0, beide Architekturen | S-PUMP-D-1 |
+| AT-71 | Sandbox-Messung zum Schließen | x64 und x86: was geschieht mit einem Handler nie antwortender Anfrage nach dem Schließen der Instanz? Der Messwert entscheidet S-SQ-9 und wird in `SPEC_WALL.md` § 13.3 nachgetragen | S-SQ-9 |
+| AT-72 | Rot-Beleg | gegen eine Kopie, deren Rahmen-Rückruf mit drei Argumenten gerufen wird, fallen die Name-Prüfungen von AT-66; gegen eine Kopie ohne Abräumen im Pump fallen die AT-69-Zeilen; gegen eine Kopie, deren Zählung auch beantwortete Zeilen mitzählt, fällt AT-69 | — |
+| AT-73 | Gates | `run_checks.py --au3check --autoit3` und `node tests/run-tests.js` grün, beide Architekturen; die Oberflächen-Prüfung zählt die neuen Funktionen in README und Wiki | S-PUMP-D-2 |
+
 ## Beleg
 
 Die Ergebnisse des Laufs stehen in `docs/RELEASE_CHECKLIST.md` und in

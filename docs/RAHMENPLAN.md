@@ -212,3 +212,44 @@ stehen in Abschnitt 8 der `SPEC_WALL.md`.
 | UX & Handling | Default must fail closed: no unintended navigation unless explicitly permitted | `"deny"` default; example status bar shows each policy decision |
 | Security | Applies only to the top-level document: inner frames navigate independently; page-initiated `data:` does not fire `NavigationStarting` | Explicit boundary documented in `SECURITY.md`; not a sandbox |
 | QA | Chromium event behavior measured rather than assumed; contract testable offline and live | Measurement log in `SPEC_WALL.md` 11.7; `NavigationSelfTest.au3` + live `/proof` capture |
+
+## 8. Rollenbefragung der nächsten Welle (Reverse Grill-ME, 2026-12-10)
+
+Befragt wurde vor dem Entwurf, ohne den Nutzer zu unterbrechen. Die vollständige
+Landkarte mit Workflow-, Randfall- und Lücken-Verzeichnis steht in `LANDKARTE.md`; die
+Kollision der Wellen-Zählung (Fleet „Wave 5", Repo-Etappe nach `wave-7`) ist dort in
+Abschnitt 4 dokumentiert.
+
+| Rolle | Befund | Umsetzung im Entwurf |
+|---|---|---|
+| Produktleitung | Der Kern trägt den 15-Minuten-Test. Die nächste echte Nutzwert-Lücke ist der Rahmenname (Rahmen unterscheiden, die man nicht besitzt) und der Empfang häufig wechselnder Werte — Issue #1, offen seit 2026-10-07 | V1: Rahmenname, sichtbare Warteschlange, Pump (`LANDKARTE.md` Abschnitt 6) |
+| Benchmark | Freie WebDriver- und CDP-UDFs decken viel ab, brauchen aber externes Fenster und Treiber; die Einbettung bleibt die Differenzierung | Postur in `LANDKARTE.md` Abschnitt 1 |
+| Fach-Analytik | Randfälle: Rahmen vor der Registrierung, namenlose Rahmen, zwei Rahmen mit gleichem Namen, ein Rahmen, der während seiner Navigation zerstört wird, eine Zeile ohne Antwort, der eigene Nachrichtenkreis des Aufrufers | je eine Regel im Entwurf `SPEC_WALL.md` § 13 |
+| Architektur | Die Ereignisquelle muss wechseln: den Namen gibt es nur am Rahmen (`ICoreWebView2Frame::get_Name`, `ICoreWebView2Frame2::add_NavigationStarting`, Liste über `ICoreWebView2_4::add_FrameCreated` — gelesen im SDK-Lieferstand 1.0.3650.58; keine Rahmen-Enumeration). `WebView2_Callbacks.au3` nimmt keinen neuen Code (S-X-6): der Pump-Aufruf landet in `WebView2_Execute.au3`, die Rahmen-Tabelle in `WebView2_FrameNavigation.au3` (201 Zeilen) | Entscheidungen 35–36; der Schichtenplan bleibt unverändert |
+| UX und Handling | Der Rückruf-Vertrag ändert sich (drei zu vier Argumenten): `Call` scheitert bei abweichender Argumentzahl und würde die Navigation still abbrechen — der Wechsel muss laut sein (Doku, CHANGELOG, Selbsttest, Rot-Beleg). Das Rezept für Issue #1 gehört in Wiki und Troubleshooting | Entscheidung 40; Nachweis-Abschnitt des Entwurfs |
+| Security | Der Rahmenname ist Seiteninhalt (unvertraut, nie Console) und keine Identität: zwei Rahmen dürfen denselben Namen tragen. Die Freigabe von Handler-Objekten nur nach Messung | Entscheidungen 37 und 39; `SPEC_WALL.md` § 13.5 |
+| QA | Neue Prüfungen müssen vor dem Fix fehlschlagen. Die Close-Freigabe wird erst nach Sandbox-Messung entschieden. Die Oberflächen-Prüfung zählt die neuen Funktionen, beide Architekturen | Abschnitt J in `ACCEPTANCE_TESTS.md` |
+
+Reflexion (vier Linsen): **Experte** — der Event-Quellwechsel ist der einfache Weg, den
+das SDK vorgibt; ein Doppelpfad (altes plus neues Ereignis) würde jeden Rahmen doppelt
+melden und wurde verworfen. **Blind-Spot-Scan** — der Wechsel bricht einen Vertrag
+(Rückruf-Signatur), eine Grenze bleibt (Rahmen vor der Registrierung), und die Freigabe
+von Handler-Objekten ist messungs-gated statt angenommen. **3D-Blick** — nah: drei
+Regeln je Feature; mittel: keine neuen Module, der Schichtenplan bleibt; fern: die
+Haken (B) andocken ohne Umbau. **Advocatus Diaboli** — „das Pump-once macht ein
+verstecktes Message-Pump zur öffentlichen API": richtig, und es ist genau das, was
+AutoIt-Skripte mit `GUIGetMsg` ohnehin tun; die UDF versteckt es heute, der Aufrufer
+braucht es sichtbar. Alle vier im RAHMENPLAN verankert (Entscheidungen 35–40).
+`DESIGN.md` bleibt bewusst unverändert: seine Regeln für Beispiel- und Nachweisflächen
+decken die geplanten Erweiterungen der beiden Beispiele bereits ab.
+
+## 9. Entscheidungen der nächsten Welle
+
+| Nr | Entscheidung | Anlass | Verworfener Weg |
+|---|---|---|---|
+| 35 | Die Rahmen-Richtlinie wechselt die Ereignisquelle: `add_FrameCreated` baut die Rahmenliste, je Rahmen registriert `ICoreWebView2Frame2::add_NavigationStarting`, der Rückruf bekommt `$sFrameName` als viertes Argument | Das WebView2-weite Ereignis übergibt den WebView2 als Absender — den Namen gibt es nur am Rahmen (S-FNAV-6); gelesen im SDK-Lieferstand 1.0.3650.58 | Den Namen aus dem WebView2-Ereignis ableiten — unmöglich, der Absender ist der WebView2; beide Ereignisse parallel — ein doppelter Rückruf je Rahmen |
+| 36 | Rahmen, die vor dem ersten Richtlinien-Aufruf bestanden, bleiben ohne die Rahmen-Richtlinie; das Muster „Richtlinie vor der ersten Navigation rufen" steht in der Doku | Das SDK hat keine Rahmen-Enumeration (0 Treffer im Header); nur `FrameCreated` wächst die Liste. Für jedes Dokument, das nach dem Aufruf geladen wird, gilt die Richtlinie vollständig, `"deny"` inbegriffen | Die Liste nachträglich füllen — es gibt keinen Weg dazu |
+| 37 | Der Rahmenname ist Seiteninhalt und keine Identität: er erreicht nur den Rückruf, nie die Console; die Richtlinie filtert in dieser Welle nicht nach Name | Zwei Rahmen dürfen denselben Namen tragen; ein Namens-Filter wäre ein Schein-Siegel gegen Seiteninhalt | Namens-Zulassungsliste in dieser Welle — Haken (B), die Tabelle trägt den Namen von Anfang an |
+| 38 | `_WebView2_Pump()` verteilt die bereitliegenden Nachrichten des Threads einmal — ohne Schlaf, ohne Warteschleife —, räumt danach die beantworteten aufgegebenen Zeilen der Warteschlange ab und liefert die Zahl der verteilten Nachrichten | Issue #1: Werte alle rund 100 ms empfangen; der asynchrone Rückruf kommt nur, wenn jemand Nachrichten verteilt (Wave-7-Restlücke 4) | Verstecktes Pumpen in anderen Aufrufen — Überraschung, unkontrollierbares Timing; ein eigener Thread — AutoIt läuft in einem Thread |
+| 39 | `_WebView2_ScriptQueuePending()` macht die offenen Zeilen öffentlich. Die Freigabe nie antwortender Zeilen beim Schließen einer Instanz wird nur gebaut, wenn eine Sandbox-Messung (x64 und x86) belegt, dass die Runtime nach dem Schließen nicht mehr in den Handler ruft; sonst bleibt es bei der Zählung und der Grenze in der Doku | S-SQ-5: die Runtime hält den Zeiger des Handler-Objekts; eine blinde Freigabe wäre use-after-free — gemessen, nicht angenommen | Nach dem Zeitlimit blind freigeben |
+| 40 | Der Rahmen-Rückruf wechselt in v2.1.0 (unveröffentlicht) auf vier Argumente; der Rückruf des obersten Dokuments bleibt bei drei. Der Wechsel geht laut: CHANGELOG, Berichtigung von S-FNAV-3, Selbsttest, Rot-Beleg | `Call` scheitert bei abweichender Argumentzahl, und der defensive Pfad bricht dann die Navigation ab — ein stiller Wechsel würde bestehende Skripte unbemerkt ändern | Beide Signaturen unterstützen — AutoIt-`Call` kennt keine variablen Signaturen; das vierte Argument optional machen |

@@ -417,3 +417,72 @@ eine eigene Anfrage.
 
 Die Messwerte des Laufs (PASS-Zahl, Architekturen) stehen im Handover
 `docs/wave-7-Autoit-WebView2-UDF.md` und in Abschnitt I von `ACCEPTANCE_TESTS.md`.
+
+## 13. Entwurf für die nächste Welle — nicht gebaut
+
+**Stand:** Entwurf, 2026-12-10 (Blueprint-Stage, kein Produktcode). Diese Kennungen
+werden mit der Umsetzung verbindlich; die Messwerte entstehen dann hier. Grundlage:
+`RAHMENPLAN.md` Abschnitte 8 und 9, `LANDKARTE.md`, SDK 1.0.3650.58 aus dem
+Repository-Lieferstand (`bin/webview2.nupkg`). S-FNAV-2 wird berichtigt: die
+Registrierung betrifft `FrameCreated` und je Rahmen `add_NavigationStarting`
+(S-FNAV-8), nicht mehr das WebView2-weite Ereignis.
+
+### 13.1 Nutzerwert
+
+Ein Rückruf, der Rahmen unterscheiden muss, sieht den Namen des Rahmens. Die offenen
+Anfragen der Warteschlange sind öffentlich sichtbar, und beantwortete aufgegebene
+Zeilen räumen sich ab, ohne dass ein neuer Aufruf nötig ist. Ein Skript im eigenen
+Nachrichtenkreis empfängt asynchrone Antworten, indem es einmal pumpt — der Nutzer-Fall
+aus Issue #1: Werte, die sich alle rund 100 ms ändern, aus einer Seite, die man nicht
+besitzt.
+
+### 13.2 API-Vertrag
+
+| Kennung | Funktion | Rückgabe bei Erfolg |
+|---|---|---|
+| S-PUMP-1 | `_WebView2_Pump()` | die Zahl der verteilten Nachrichten |
+| S-SQ-8 | `_WebView2_ScriptQueuePending()` | die Zahl der offenen Zeilen |
+
+Der Vertrag der Rahmen-Richtlinie ändert sich:
+
+| Kennung | Änderung |
+|---|---|
+| S-FNAV-7 | Der Rückruf wird mit vier Argumenten gerufen: `$sUri`, `$bUserInitiated`, `$bIsRedirected`, `$sFrameName`. Nur ein explizites `True` lässt die Navigation zu. Der Rückruf des obersten Dokuments bleibt bei drei Argumenten (S-NAV-7 unverändert). |
+| S-FNAV-8 | Die Rahmenliste wächst über `ICoreWebView2_4::add_FrameCreated` (der Rahmen kommt aus `get_Frame`); sie schrumpft, wenn der Rahmen zerstört wird. Je Rahmen registriert `ICoreWebView2Frame2::add_NavigationStarting`; der Name kommt aus `ICoreWebView2Frame::get_Name`. Das WebView2-weite `add_FrameNavigationStarting` wird von dieser Richtlinie nicht mehr registriert — es kann den Rahmen nicht benennen. |
+| S-FNAV-9 | Rahmen, die vor dem ersten Aufruf der Richtlinie bestanden, bleiben ohne sie: das SDK hat keine Rahmen-Enumeration. Die Doku nennt das Muster „Richtlinie vor der ersten Navigation rufen" — wie bei den Skript-Dialogen (S-DLG-3). Für jedes Dokument, das nach dem Aufruf geladen wird, gilt die Richtlinie vollständig, Vorgabe `"deny"` inbegriffen. |
+| S-FNAV-10 | Der Name ist Seiteninhalt: er erreicht nur den Rückruf, nie die Console. Er ist keine Identität — zwei Rahmen dürfen denselben Namen tragen; ein namenloser Rahmen liefert `""`. |
+
+### 13.3 Verhalten
+
+| Kennung | Anforderung |
+|---|---|
+| S-PUMP-2 | Der Aufruf verteilt alle bereitliegenden Nachrichten des Threads einmal — ohne Schlaf, ohne Warteschleife — und räumt danach die beantworteten aufgegebenen Zeilen der Warteschlange ab (heute geschieht das erst beim nächsten neuen Aufruf). |
+| S-PUMP-3 | Asynchrone Rückrufe kommen während des Pumpens an: der Empfang hängt an der Nachrichtenverteilung. Ein Skript im eigenen `GUIGetMsg`- oder `Sleep`-Kreis ruft `_WebView2_Pump()` zyklisch und empfängt so die Antworten von `_WebView2_ExecuteScriptAsync`. |
+| S-PUMP-4 | Der Aufruf ist ohne WebView2 erlaubt: keine Nachricht, Rückgabe 0, kein Fehler. |
+| S-SQ-9 | Die Freigabe einer Zeile ohne Antwort bleibt gesperrt, bis eine Sandbox-Messung (x64 und x86) belegt, wie sich die Runtime nach dem Schließen der Instanz verhält. Belegt die Messung, dass kein Aufruf mehr kommt, gibt das Schließen die Zeilen dieser Instanz frei; sonst bleibt es bei der Zählung und der Grenze in der Doku. Der Messwert wird hier nachgetragen. |
+
+### 13.4 Fehlertabelle (Entwurf)
+
+| Funktion | `@error` | Bedeutung |
+|---|---|---|
+| `_WebView2_Pump` | — | meldet keinen Fehler |
+| `_WebView2_ScriptQueuePending` | — | meldet keinen Fehler |
+
+Die Fehleingänge der Rahmen-Richtlinie bleiben (1/1, 1/2, 2/1).
+
+### 13.5 Sicherheit (Entwurf)
+
+| Kennung | Invariante |
+|---|---|
+| S-FNAV-SEC-4 | Der Rahmenname ist Seiteninhalt und gilt als unvertraut; die UDF schreibt ihn nicht auf die Console und gibt ihn nur an den vom Aufrufer registrierten Rückruf. |
+| S-PUMP-SEC-1 | Pumpen verteilt Nachrichten; Seiteninhalt bleibt in den Zeilen der Warteschlange, und auf der Console steht er auch danach nicht. |
+| S-SQ-SEC-2 | Ein Zeiger wird nur freigegeben, wenn die Messung den Weg frei gibt (S-SQ-9); ohne Messung bleibt die Zeile. |
+
+### 13.6 Nachweis, Hilfe (Entwurf)
+
+| Kennung | Anforderung |
+|---|---|
+| S-FNAV-D-4 | `Examples/Example_FrameNavigation.au3` zeigt den Namen: ein benannter Rahmen wird über die Rückruf-Entscheidung zugelassen, ein namenloser abgebrochen, zwei Rahmen desselben Namens werden beide durchgereicht. Die Status-Leiste zeigt je Entscheidung Name und Adresse. |
+| S-PUMP-D-1 | `Examples/Example_ScriptQueue.au3` erhält den Pump-Fall: der eigene Nachrichtenkreis des Beispiels ruft `_WebView2_Pump()` und empfängt den asynchronen Rückruf; die offenen Zeilen stehen im Readout. |
+| S-PUMP-D-2 | README: API-Zeilen. Wiki: API-Referenz, „JavaScript Communication" mit dem Issue-#1-Rezept, Troubleshooting („Mein asynchroner Rückruf kommt nie"). `SECURITY.md` nennt den Rahmennamen als Seiteninhalt. Die Oberflächen-Prüfung zählt beide neuen Funktionen. |
+| S-PUMP-D-3 | `tests/au3/FrameNavigationSelfTest.au3` und `tests/au3/ScriptQueueSelfTest.au3` wachsen um die neuen Regeln; die Messung von S-SQ-9 wird vor der Entscheidung über die Freigabe geführt und ihr Wert in 13.3 nachgetragen. |
