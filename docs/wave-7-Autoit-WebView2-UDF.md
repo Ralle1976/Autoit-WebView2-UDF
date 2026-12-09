@@ -31,7 +31,8 @@ Korrektur ist jetzt in `ScriptQueueSelfTest.au3` abgedeckt und mutiert worden.
 
 ## 2. Geänderte Dateien
 
-Gegen `main @ ec14460`: 16 Dateien, davon 6 neue.
+Gegen `main @ ec14460`: 23 Dateien, 9 neue und 14 geänderte, 2158 Zeilen dazu und
+245 entfernt.
 
 | Datei | Art | Inhalt |
 |---|---|---|
