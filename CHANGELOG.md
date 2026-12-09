@@ -149,7 +149,54 @@ All notable changes to the WebView2 UDF are documented here.
 - `docs/assets/navigationproof.png`: rendered proof of the allowed page and the eight
   policy rows.
 
+- `_WebView2_SetFrameNavigationPolicy($vWebView2, $vPolicy = "deny")`: decides what the
+  navigation of a frame does — an iframe navigates its own rectangle and never reaches
+  `_WebView2_SetNavigationPolicy()`. The same four policies as for the top-level
+  document: `"deny"` (default), `"allow"`, an allow-list of origins and a function that
+  decides per navigation (`YourFunc($sUri, $bUserInitiated, $bIsRedirected)`). The event
+  is registered by the first call, once per instance; a script that never calls the
+  function keeps the behavior of the runtime. The policy of the frames and the policy of
+  the top-level document are two values (`ICoreWebView2::add_FrameNavigationStarting`).
+- `Include/WebView2_FrameNavigation.au3`: new module holding the frame policy (included
+  by `WebView2_Native.au3`). The arguments of the event and the rules of a policy are
+  shared with `WebView2_Navigation.au3` — the runtime hands over the same
+  `ICoreWebView2NavigationStartingEventArgs` for both events.
+- `Examples/Example_FrameNavigation.au3`: runnable demo with the policies on a page with
+  a frame. `/proof` writes a PASS/FAIL report and `framenavigation.png` (14 checks live,
+  plus two for the capture, x64 and x86).
+- `tests/au3/FrameNavigationSelfTest.au3`: self-test of the decision of every policy,
+  the independence of the two policies, the callback arguments and the refused inputs,
+  without a browser (37 checks).
+- `docs/assets/framenavigation-proof.png`: rendered proof of the frame policy page.
+- `Include/WebView2_ScriptQueue.au3`: new module that gives every `ExecuteScript` call a
+  completion handler and a request of its own. The handler object carries the number of
+  its request, so an answer can only reach the call that started it.
+- `Examples/Example_ScriptQueue.au3`: runnable demo of the queue. `/proof` writes a
+  PASS/FAIL report and `scriptqueue.png` (19 checks live, plus two for the capture, x64
+  and x86).
+- `tests/au3/ScriptQueueSelfTest.au3`: self-test of the requests, the answers, the late
+  answer of a script that timed out, the callback of an asynchronous call and the refused
+  callbacks, without a browser (35 checks).
+- `docs/assets/scriptqueue-proof.png`: rendered proof of the queue page.
+
 ### Fixed
+
+- `_WebView2_ExecuteScript()` returned the late answer of a script that timed out as the
+  result of the next call, because every call shared one completion handler and one
+  result flag. Every call has its own handler object and its own request now: the late
+  answer ends in the request of the call that gave up and is dropped. A completion that
+  reports a failure ends the call with `@error = 4` and the HRESULT in `@extended`
+  (a timeout keeps `@extended = 0`).
+- `_WebView2_ExecuteScriptAsync()` never called its `$fCallback` and documented the
+  parameter as unused. The callback is called with the answer now
+  (`YourFunc($sResult, $bSuccess)`), on the UI thread inside the completion handler.
+  A `$fCallback` that is neither 0 nor a function is refused with `@error = 4`.
+- The wait of a script polled `WV2Helper_GetScriptResult` of the helper DLL, although the
+  UDF always answers with its own handler — a result the helper kept from an earlier
+  build would have been taken for an answer. The poll is gone.
+- The script handler of `WebView2_Callbacks.au3` and the handler of
+  `AddScriptToExecuteOnDocumentCreated` in `WebView2_Script.au3` shared the same four
+  `DllCallback` handles; the queue of `WebView2_ScriptQueue.au3` registers its own.
 
 - `_WebView2_JsonEscape()` now escapes every control character U+0000 to U+001F. A NUL
   was passed through and ended the script, because it travels as a wide string.

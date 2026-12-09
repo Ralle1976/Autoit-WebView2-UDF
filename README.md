@@ -21,6 +21,7 @@ This UDF enables embedding modern web content into AutoIt3 GUI applications usin
 - **New Windows**: Decide what a `window.open()` or `target="_blank"` request does - block it (default, as Playwright and Puppeteer do), let the runtime decide, open a web address in the system browser, or decide per request in an AutoIt function (`_WebView2_SetNewWindowPolicy`)
 - **Script Dialogs**: Answer `alert`, `confirm` and `prompt` without a human click — dismiss them (the default, as Playwright and Puppeteer do), accept them, or decide per dialog in an AutoIt function (`_WebView2_SetScriptDialogCallback`)
 - **Navigation Policy**: Decide what the top-level document's navigation does - block every navigation (default), let the runtime decide, keep an allow-list of origins, or decide per navigation in an AutoIt function (`_WebView2_SetNavigationPolicy`)
+- **Frame Navigation Policy**: The same four policies for the frames of the page - an iframe navigates its own rectangle and never reaches the policy of the top-level document (`_WebView2_SetFrameNavigationPolicy`)
 - **Content Capture**: Screenshot of the rendered page via `_WebView2_CapturePreview` (PNG/JPEG)
 - **Developer Tools**: Chrome DevTools (F12) for debugging
 - **GPU Acceleration**: Hardware-accelerated rendering
@@ -148,12 +149,14 @@ WebView2-UDF/
 │   ├── WebView2_UserDataFolder.au3  ; The look at the user data folder before a creation starts the runtime
 │   ├── WebView2_COM.au3             ; COM interface definitions
 │   ├── WebView2_Execute.au3         ; Script execution
+│   ├── WebView2_ScriptQueue.au3     ; One completion handler per script call and the queue of their answers
 │   ├── WebView2_Json.au3            ; JSON string literals for script arguments and results
 │   ├── WebView2_Dom.au3             ; Page interaction: wait for, read, fill and click elements
 │   ├── WebView2_DomScripts.au3      ; The script templates WebView2_Dom.au3 sends to the page
 │   ├── WebView2_Dialog.au3          ; Answer JavaScript dialogs (alert, confirm, prompt)
 │   ├── WebView2_NewWindow.au3       ; Decide what a page's window.open() request does
 │   ├── WebView2_Navigation.au3      ; Decide what the top-level document's navigation does
+│   ├── WebView2_FrameNavigation.au3 ; Decide what the navigation of a frame does
 │   ├── WebView2_Capture.au3         ; PNG/JPEG capture of rendered content
 │   └── WebView2_Script.au3          ; Script injection into every document
 │
@@ -432,6 +435,12 @@ failures through `@error`/`@extended` (see [Working with page elements](#working
 |----------|-------------|
 | `_WebView2_SetNavigationPolicy()` | Decide what the top-level document's navigation does: block every navigation (default), let the runtime decide, keep an allow-list of origins, or decide per navigation in an AutoIt function |
 
+### Frame Navigation Policy (WebView2_FrameNavigation.au3, included by WebView2_Native.au3)
+
+| Function | Description |
+|----------|-------------|
+| `_WebView2_SetFrameNavigationPolicy()` | Decide what the navigation of a frame does: block every frame navigation (default), let the runtime decide, keep an allow-list of origins, or decide per navigation in an AutoIt function |
+
 ### Content Capture (WebView2_Capture.au3, included by WebView2_Native.au3)
 
 | Function | Description |
@@ -476,9 +485,11 @@ Local $sTitle = _WebView2_ExecuteScript($aWebView, "document.title")
 If Not @error Then $sTitle = _WebView2_JsonUnquote($sTitle)
 ```
 
-A script that is still running when `_WebView2_ExecuteScript()` gives up can deliver its
-answer to the next call. Keep scripts short, or use the page interaction functions below,
-which label their scripts and drop a late answer.
+A script that is still running when `_WebView2_ExecuteScript()` gives up answers later -
+into its own request, which nobody reads any more. Every call has its own completion
+handler, so a late answer can never be mistaken for the result of the next script.
+`_WebView2_ExecuteScriptAsync()` hands the answer to a callback of your choice
+(`YourFunc($sResult, $bSuccess)`) instead of waiting for it.
 
 ### From JavaScript to AutoIt
 
@@ -747,7 +758,7 @@ policies on one page. `/proof <directory>` writes `report.txt` and `navigation.p
 | `_WebView2_Create()` answers error 3 or 4 with `@extended = 2` | Each step waited 60 seconds; a machine under full load needs up to 21 seconds for one (measured), so close what keeps the processor busy. A refused creation answers its HRESULT at once — unless an older `WebView2Helper.dll` is found first; use the one that ships in `bin/` |
 | JavaScript messages not received | Use the WebMessage bridge and register the callback before navigating, or drain the queue with `_WebView2_PollWebMessage()` — not both, each message would arrive twice (see [Examples/Example_WebMessage.au3](Examples/Example_WebMessage.au3)) |
 | Modern website doesn't render | Verify Runtime is installed and up-to-date |
-| `_WebView2_ExecuteScript()` returns a result that belongs to an earlier script | A script that ran out of time is still running; its answer arrives at the next call. Keep scripts short, or use the page interaction functions, which drop a late answer |
+| `_WebView2_ExecuteScript()` ends with error 4 | No result arrived: the timeout ran out (`@extended` = 0) or the completion reported a failure (`@extended` = the HRESULT). A script that ran out of time keeps running in the page; its late answer goes into its own request and is dropped |
 | `@error = 5` from `_WebView2_SetElementValue()` | The element refused the value. `@extended`: 4 disabled, 5 file input, 6 checkbox or radio (click it instead), 7 no such option, 8 the browser changed the value (a line break in a single-line input, text in a number field) |
 | `_WebView2_GetElementText()` returns text without its line breaks | The element is not displayed (hidden, or inside a collapsed `<details>`). Such an element is read as written, not as displayed |
 

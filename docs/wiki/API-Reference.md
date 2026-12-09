@@ -371,19 +371,21 @@ Local $sResult = _WebView2_ExecuteScript($aWebView, $sScript [, $iTimeout = 5000
   - 1 = No WebView2 pointer
   - 2 = Completion handler could not be created
   - 3 = ExecuteScript failed (@extended = HRESULT)
-  - 4 = No result within $iTimeout
+  - 4 = No result: the timeout ran out (@extended = 0) or the completion reported a
+    failure (@extended = the HRESULT it reported)
 
 **Notes:**
 - Result is JSON-encoded (strings include quotes). Decode a text result with
   `_WebView2_JsonUnquote`; use `Json_Decode()` (the JSON.au3 UDF) or another JSON parser
   for objects and arrays
-- **A late answer:** a script that runs longer than $iTimeout keeps running. Its result
-  arrives at the next call, which returns it as its own result when it gets there before
-  that call's own answer. Keep scripts short, or use the page interaction functions,
-  which label their scripts and drop a late answer
+- **A late answer:** a script that runs longer than $iTimeout keeps running in the page.
+  Every call has its own completion handler and its own request in the queue of
+  `WebView2_ScriptQueue.au3`, so the late answer ends in the request of the call that
+  timed out and is dropped. It can never become the result of the next call
 - A result is cut at 16 777 216 characters. A result holding an unpaired surrogate never
   arrives: the call ends with @error = 4
-- For async operations, use polling pattern
+- For async operations, use `_WebView2_ExecuteScriptAsync()` with a callback or a polling
+  pattern
 
 **Examples:**
 ```autoit
@@ -407,11 +409,12 @@ Local $sData = _WebView2_ExecuteScript($aWebView, "JSON.stringify({name: 'Test',
 
 ### _WebView2_ExecuteScriptAsync
 
-Hands JavaScript to the page and returns at once (fire-and-forget). No result is
-collected. Defined in `WebView2_Execute.au3`, which `WebView2_Native.au3` includes.
+Hands JavaScript to the page and returns at once. Without a callback the answer is
+dropped as soon as it arrives (fire-and-forget). Defined in `WebView2_Execute.au3`,
+which `WebView2_Native.au3` includes.
 
 ```autoit
-_WebView2_ExecuteScriptAsync($aWebView, $sScript)
+_WebView2_ExecuteScriptAsync($aWebView, $sScript [, $fCallback = 0])
 ```
 
 **Parameters:**
@@ -420,6 +423,7 @@ _WebView2_ExecuteScriptAsync($aWebView, $sScript)
 |-----------|------|-------------|
 | $aWebView | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
 | $sScript | String | JavaScript code to execute |
+| $fCallback | String/Func | (Optional) The function that gets the answer: `YourFunc($sResult, $bSuccess)`. 0 (default) collects no answer |
 
 **Return Value:**
 - Success: `True`, the script was handed to the WebView2
@@ -427,11 +431,28 @@ _WebView2_ExecuteScriptAsync($aWebView, $sScript)
   - 1 = No WebView2 pointer
   - 2 = Completion handler could not be created
   - 3 = ExecuteScript failed (@extended = HRESULT)
+  - 4 = $fCallback is neither 0 nor a function
 
 **Notes:**
-- The function never calls a callback. A third parameter exists for compatibility and is
-  ignored. To read a result, use `_WebView2_ExecuteScript`
-- Nothing reports an exception the script throws in the page
+- The answer arrives when the UDF pumps messages the next time - in a call of
+  `_WebView2_ExecuteScript()`, `_WebView2_WaitForNavigation()` or any other function that
+  waits. A script that hands a script over and then waits in its own message loop without
+  calling the UDF never gets the callback
+- The callback runs on the UI thread inside the completion handler: keep it short and do
+  not call WebView2 functions inside it
+- `$sResult` is the JSON text the page returned (`null` when the script returns `undefined`
+  or throws); `$bSuccess` is False when the completion reported a failure
+- A call without a callback keeps the behavior of earlier versions: nothing is collected
+
+**Example:**
+```autoit
+Func _OnAnswer($sResult, $bSuccess)
+    If $bSuccess Then ConsoleWrite("page answered: " & $sResult & @CRLF)
+EndFunc
+
+_WebView2_ExecuteScriptAsync($aWebView, "document.title", "_OnAnswer")
+_WebView2_ExecuteScript($aWebView, "1")   ; any waiting call delivers the answer
+```
 
 **Use Cases:**
 - UI updates that don't need a return value
@@ -1636,11 +1657,11 @@ _WebView2_Navigate($aWebView, "https://example.com/order")
 - A function name is called as `YourFunc($sUri, $bUserInitiated, $bIsRedirected)`. Return `True` to let the navigation happen, `False` (or anything else) to cancel it. `$bUserInitiated` is True when a click asked for the navigation, not a script timer; `$bIsRedirected` is True when it was redirected from one the policy already answered.
 - The callback runs while the page waits: it must not call a WebView2 function.
 - Like the new window policy this works on a document that is already loaded: the runtime asks for every navigation of the top-level document.
-- Only the top-level document: a frame inside the page navigates its own rectangle and the policy never sees it (see SECURITY.md).
+- Only the top-level document: a frame inside the page navigates its own rectangle and this policy never sees it. `_WebView2_SetFrameNavigationPolicy()` is the policy for frames; the two are separate values.
 - A page cannot navigate to a data: address on its own: the browser never raises `NavigationStarting` for a page-driven data: navigation - the page cannot even ask for the address (measured on Runtime 158.0.4370.61). The host offers such a page itself with `_WebView2_NavigateToString()`.
 - A second call changes the policy only; the event stays registered once and the callback does not fire twice.
 - One policy per process; each instance keeps its own event, the last policy set wins.
-- Deliberately not provided: FrameNavigationStarting (a frame navigates its own rectangle, see SECURITY.md) and GetDeferral (deciding later than this call) - a callback that needs those has no place in this synchronous API.
+- Deliberately not provided: GetDeferral (deciding later than this call) - a callback that needs it has no place in this synchronous API.
 
 **Example:**
 ```autoit
@@ -1649,6 +1670,51 @@ Func _OnNavigation($sUri, $bUserInitiated, $bIsRedirected)
 EndFunc
 
 _WebView2_SetNavigationPolicy($aWebView, "_OnNavigation")
+```
+
+### _WebView2_SetFrameNavigationPolicy
+
+Decides whether a frame of the document may navigate: a link inside an iframe, a form
+in it, a script that sets the location of the frame. The policy of the top-level
+document never sees these - a frame is its own rectangle.
+
+```autoit
+#include "Include\WebView2_Native.au3"
+
+$aWebView = _WebView2_Create($hGUI, 0, 0, 1000, 700)
+_WebView2_SetFrameNavigationPolicy($aWebView)                   ; block every frame navigation
+_WebView2_Navigate($aWebView, "https://example.com/order")
+```
+
+**Parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| $vWebView2 | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
+| $vPolicy | String/Array | Optional. `"deny"` (default) cancels every navigation of a frame, `"allow"` lets the runtime decide, an array of origins keeps an allow-list, a function name decides per navigation (see below) |
+
+**Return Value:**
+- Success: `True`
+- Failure: `False` with @error:
+  - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 not a policy - not one of the two texts, not an array of origins and not a defined function)
+  - 2 = The event could not be registered (@extended: 1)
+
+**Notes:**
+- A script that never calls the function keeps the behavior of the runtime: the event is registered by the first call, once per instance.
+- The rules of a policy are the rules of `_WebView2_SetNavigationPolicy()`: an origin entry compares scheme and host without their case and without the default port, an entry without `//` is a scheme rule.
+- A frame that a page creates and leaves empty navigates to `about:blank`. A `"deny"` policy cancels that as well, so a page that builds its frames with scripts needs the scheme rule `"about"` or an `"allow"` policy.
+- A function name is called as `YourFunc($sUri, $bUserInitiated, $bIsRedirected)` - the same three values as the policy of the top-level document. The name of the frame is not part of the event: `add_FrameNavigationStarting` hands over the WebView2 as the sender, not the frame.
+- The callback runs while the frame waits: it must not call a WebView2 function.
+- A canceled frame navigation ends in the frame alone; the top-level document is not touched and `_WebView2_WaitForNavigation()` does not report it.
+- One policy per process; each instance keeps its own event, the last policy set wins. The policy of the top-level document and this policy are two values: setting one leaves the other alone.
+
+**Example:**
+```autoit
+Func _OnFrameNavigation($sUri, $bUserInitiated, $bIsRedirected)
+    Return $sUri = "about:blank"   ; the empty frame a page creates may stay empty
+EndFunc
+
+_WebView2_SetFrameNavigationPolicy($aWebView, "_OnFrameNavigation")
 ```
 
 A runnable demo with the policies is

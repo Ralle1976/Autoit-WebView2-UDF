@@ -15,7 +15,7 @@
 ;
 ; The completed handlers for creating the environment and the controller live in
 ; WebView2_CreateHandlers.au3, the navigation and web message handlers in
-; WebView2_Events.au3.
+; WebView2_Events.au3, the handler of a script in WebView2_ScriptQueue.au3.
 ;
 ; ===============================================================================================================================
 
@@ -36,7 +36,6 @@ Global $__g_iWV2_EnvironmentResult = 0  ; HRESULT the environment handler report
 Global $__g_pWV2_PendingController = 0
 Global $__g_iWV2_ControllerResult = 0   ; HRESULT the controller handler reported
 Global $__g_pWV2_PendingWebView2 = 0
-Global $__g_sWV2_PendingScriptResult = ""
 Global $__g_iWV2_CaptureResult = 0
 Global $__g_sWV2_LastWebMessage = ""
 Global $__g_sWV2_DocumentTitle = ""
@@ -45,20 +44,18 @@ Global $__g_bWV2_IsLoading = False
 ; Synchronization flags
 Global $__g_bWV2_EnvironmentReady = False
 Global $__g_bWV2_ControllerReady = False
-Global $__g_bWV2_ScriptComplete = False
 Global $__g_bWV2_CaptureComplete = False
 
 ; Event callback functions (user-defined)
 Global $__g_fWV2_OnEnvironmentCreated = 0
 Global $__g_fWV2_OnControllerCreated = 0
-Global $__g_fWV2_OnScriptExecuted = 0
 
 ; Window message IDs (must match WebView2Helper.c)
 Global Const $WM_WV2_ENVIRONMENT_CREATED = 0x8000 + 100  ; WM_APP + 100
 Global Const $WM_WV2_CONTROLLER_CREATED = 0x8000 + 101
 Global Const $WM_WV2_NAVIGATION_COMPLETED = 0x8000 + 102
 Global Const $WM_WV2_WEB_MESSAGE_RECEIVED = 0x8000 + 103
-Global Const $WM_WV2_SCRIPT_COMPLETED = 0x8000 + 104
+Global Const $WM_WV2_SCRIPT_COMPLETED = 0x8000 + 104   ; the helper reports a script; the UDF answers with its own handler
 ; ===============================================================================================================================
 
 ; ===============================================================================================================================
@@ -142,27 +139,9 @@ EndFunc
 
 ; ===============================================================================================================================
 ; Handler Creation Functions - Using Helper DLL
-; ===============================================================================================================================
+; ===============================================================================================
 
 
-
-; #FUNCTION# ====================================================================================================================
-; Name ..........: _WV2CB_CreateExecuteScriptHandler
-; Description ...: Create the execute script completed handler
-; Syntax ........: _WV2CB_CreateExecuteScriptHandler([$hNotifyWnd = 0])
-; Parameters ....: $hNotifyWnd - [optional] Unused. The callers hand over what they
-;                               got; the handler is always the AutoIt callback.
-; Return values .: Success - Pointer to handler object
-;                  Failure - 0 and sets @error
-; Remarks .......: The AutoIt callback takes the result text itself, up to the limit
-;                  _WebView2_ExecuteScript documents. The script handler of the helper
-;                  DLL keeps 65 536 characters and only reports by message.
-; Author ........: Ralle1976
-; ===============================================================================================================================
-Func _WV2CB_CreateExecuteScriptHandler($hNotifyWnd = 0)
-    Local $pHandler = _WV2CB_CreateExecuteScriptHandler_AutoIt()
-    Return SetError(@error, @extended, $pHandler)
-EndFunc
 
 ; ===============================================================================================================================
 ; Wait Functions
@@ -273,65 +252,6 @@ Func _WV2CB_WaitForController($iTimeout = 10000)
     ; The handler reports a refusal without a controller
     If $__g_pWV2_PendingController = 0 Then Return SetError(2, $__g_iWV2_ControllerResult, 0)
     Return $__g_pWV2_PendingController
-EndFunc
-
-; #FUNCTION# ====================================================================================================================
-; Name ..........: _WV2CB_WaitForScript
-; Description ...: Wait for script execution to complete
-; Syntax ........: _WV2CB_WaitForScript([$iTimeout = 5000])
-; Parameters ....: $iTimeout - [optional] Timeout in milliseconds. Default is 5000.
-; Return values .: Success - JSON result string
-;                  Failure - Empty string and sets @error (1 = timeout)
-; Author ........: Ralle1976
-; ===============================================================================================================================
-Func _WV2CB_WaitForScript($iTimeout = 5000)
-    ; NOTE: Do NOT reset $__g_bWV2_ScriptComplete here!
-    ; It was already reset in _WebView2_ExecuteScript before calling ExecuteScript.
-    ; Resetting here causes a race condition if the callback fires quickly.
-
-    Local $hTimer = TimerInit()
-    Local $tMSG = DllStructCreate("hwnd hWnd;uint message;wparam wParam;lparam lParam;dword time;int pt[2]")
-
-    While Not $__g_bWV2_ScriptComplete
-        ; Pump Windows messages
-        While _WV2CB_PeekMessage($tMSG, 0, 0, 0, 1)
-            ; Check for our message
-            Local $uMsg = DllStructGetData($tMSG, "message")
-            If $uMsg = $WM_WV2_SCRIPT_COMPLETED Then
-                $__g_bWV2_ScriptComplete = True
-            EndIf
-
-            _WV2CB_TranslateMessage($tMSG)
-            _WV2CB_DispatchMessage($tMSG)
-        WEnd
-
-        ; Poll Helper DLL for result (in case message was missed or not sent)
-        If $__g_hWV2_HelperDll <> 0 Then
-            Local $aPollResult = DllCall($__g_hWV2_HelperDll, "wstr", "WV2Helper_GetScriptResult")
-            If Not @error And $aPollResult[0] <> "" Then
-                $__g_sWV2_PendingScriptResult = $aPollResult[0]
-                $__g_bWV2_ScriptComplete = True
-                ExitLoop
-            EndIf
-        EndIf
-
-        Sleep(10)
-        If TimerDiff($hTimer) > $iTimeout Then
-            ConsoleWrite("[WebView2] Script execution timeout after " & $iTimeout & "ms" & @CRLF)
-            Return SetError(1, 0, "")
-        EndIf
-    WEnd
-
-    ; Get result from helper DLL only if we don't have a result yet
-    ; (AutoIt callback might have already set the result)
-    If $__g_hWV2_HelperDll <> 0 And $__g_sWV2_PendingScriptResult = "" Then
-        Local $aResult = DllCall($__g_hWV2_HelperDll, "wstr", "WV2Helper_GetScriptResult")
-        If Not @error And $aResult[0] <> "" Then
-            $__g_sWV2_PendingScriptResult = $aResult[0]
-        EndIf
-    EndIf
-
-    Return $__g_sWV2_PendingScriptResult
 EndFunc
 
 ; #FUNCTION# ====================================================================================================================
@@ -472,11 +392,10 @@ EndFunc
 
 ; Global variables for AutoIt callbacks
 Global $__g_iWV2_RefCount = 1
-Global $__g_tWV2_VT_ExecuteScriptHandler = 0
-Global $__g_tWV2_ExecuteScriptHandler = 0
 
 ; Global DllCallback handles - MUST persist or callbacks crash!
-; Script Handler
+; Script Handler of WebView2_Script.au3 (AddScriptToExecuteOnDocumentCreated). The
+; handler of ExecuteScript lives in WebView2_ScriptQueue.au3 under its own names.
 Global $__g_hWV2_CB_Script_QI = 0
 Global $__g_hWV2_CB_Script_AddRef = 0
 Global $__g_hWV2_CB_Script_Release = 0
@@ -516,53 +435,10 @@ Func __WV2CB_Release($pSelf)
     Return $__g_iWV2_RefCount
 EndFunc
 
-Func __WV2CB_ExecuteScriptCompleted_Invoke($pSelf, $hResult, $pResultJson)
-    If $hResult = $WV2_S_OK Then
-        $__g_sWV2_PendingScriptResult = _WV2COM_PtrToWStr($pResultJson)
-    Else
-        $__g_sWV2_PendingScriptResult = ""
-        ConsoleWrite("[WebView2] Script execution failed with code: " & $hResult & @CRLF)
-    EndIf
-    $__g_bWV2_ScriptComplete = True
-    Return $WV2_S_OK
-EndFunc
-
 Func __WV2CB_CapturePreviewCompleted_Invoke($pSelf, $hResult)
     $__g_iWV2_CaptureResult = $hResult
     $__g_bWV2_CaptureComplete = True
     Return $WV2_S_OK
-EndFunc
-
-Func _WV2CB_CreateExecuteScriptHandler_AutoIt()
-    ; Return existing handler if already created (reuse to avoid memory leaks)
-    If IsDllStruct($__g_tWV2_ExecuteScriptHandler) Then
-        Local $pExisting = DllStructGetPtr($__g_tWV2_ExecuteScriptHandler)
-        If $pExisting <> 0 Then
-            Return $pExisting
-        EndIf
-    EndIf
-
-    ; Register callbacks - store in GLOBAL variables so they persist!
-    $__g_hWV2_CB_Script_QI = DllCallbackRegister("__WV2CB_QueryInterface", "long", "ptr;ptr;ptr*")
-    $__g_hWV2_CB_Script_AddRef = DllCallbackRegister("__WV2CB_AddRef", "ulong", "ptr")
-    $__g_hWV2_CB_Script_Release = DllCallbackRegister("__WV2CB_Release", "ulong", "ptr")
-    $__g_hWV2_CB_Script_Invoke = DllCallbackRegister("__WV2CB_ExecuteScriptCompleted_Invoke", "long", "ptr;long;ptr")
-
-    If @error Then
-        ConsoleWrite("[WebView2] ERROR: Failed to register ExecuteScript callbacks!" & @CRLF)
-        Return SetError(1, 0, 0)
-    EndIf
-
-    $__g_tWV2_VT_ExecuteScriptHandler = DllStructCreate("ptr[4]")
-    DllStructSetData($__g_tWV2_VT_ExecuteScriptHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_Script_QI), 1)
-    DllStructSetData($__g_tWV2_VT_ExecuteScriptHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_Script_AddRef), 2)
-    DllStructSetData($__g_tWV2_VT_ExecuteScriptHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_Script_Release), 3)
-    DllStructSetData($__g_tWV2_VT_ExecuteScriptHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_Script_Invoke), 4)
-
-    $__g_tWV2_ExecuteScriptHandler = DllStructCreate("ptr")
-    DllStructSetData($__g_tWV2_ExecuteScriptHandler, 1, DllStructGetPtr($__g_tWV2_VT_ExecuteScriptHandler))
-
-    Return DllStructGetPtr($__g_tWV2_ExecuteScriptHandler)
 EndFunc
 
 ; #FUNCTION# ====================================================================================================================

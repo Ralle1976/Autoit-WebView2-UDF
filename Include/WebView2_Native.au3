@@ -14,6 +14,7 @@
 #include "WebView2_Dom.au3"
 #include "WebView2_Dialog.au3"
 #include "WebView2_Navigation.au3"
+#include "WebView2_FrameNavigation.au3"
 #include "WebView2_NewWindow.au3"
 #include "WebView2_Events.au3"
 

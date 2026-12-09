@@ -93,7 +93,9 @@ function testAnswerIsLabelledAndChecked() {
     assert(/\(function\(\)\{return \[' & _WebView2_JsonQuote\(\$sToken\) & ',' & \$sJs & '\];\}\)\(\)/.test(runner),
         '_WV2DOM_Run must put the label in front of the result');
     assert(runner.includes('_WV2EXE_ExecuteScriptMatching($pWebView2, $sJs, $sPrefix, $iTimeout)'), 'the wait must know the label');
-    assert(wait.includes('If StringLeft($sResult, StringLen($sPrefix)) = $sPrefix Then Return $sResult'),
+    // The queue of WebView2_ScriptQueue.au3 keeps the late answer of another script away
+    // from this wait; the label is the second line of defence and refuses what it does not carry
+    assert(/StringLeft\(\$sResult, StringLen\(\$sPrefix\)\) <> \$sPrefix Then Return SetError\(5/.test(wait),
         'only an answer with the label may count');
 }
 

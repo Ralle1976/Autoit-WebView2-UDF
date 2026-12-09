@@ -39,11 +39,11 @@
 ; A canceled navigation still completes, with a failed result: _WebView2_WaitForNavigation
 ; answers @error 4 for it.
 ;
-; What is deliberately not here: FrameNavigationStarting (an iframe navigates its own
-; rectangle and stays a documented limit of the UDF, see SECURITY.md) and
-; GetDeferral (to decide later than this call). remove_NavigationStarting is not
-; needed while the handler lives for the process lifetime, like every handler of
-; the UDF.
+; What is deliberately not here: the navigation of a frame (an iframe navigates its
+; own rectangle and never reaches this policy - WebView2_FrameNavigation.au3 holds the
+; policy for it) and GetDeferral (to decide later than this call).
+; remove_NavigationStarting is not needed while the handler lives for the process
+; lifetime, like every handler of the UDF.
 ; ===============================================================================================================================
 
 ; #CURRENT# =====================================================================================================================
@@ -239,14 +239,18 @@ Func _WV2NAV_CreateHandler()
 EndFunc   ; ==> _WV2NAV_CreateHandler
 
 ; #FUNCTION# ====================================================================================================================
-; Name ..........: __WV2NAV_Invoke
-; Description ...: Internal Invoke of the ICoreWebView2NavigationStartingEventHandler
-; Remarks .......: Reads the address, the flags and the redirect state, lets the policy
-;                  decide, then cancels what it refused. A canceled navigation still
-;                  completes, with a failed result.
+; Name ..........: _WV2NAV_ReadArgs
+; Description ...: Internal: the address and the two flags of a NavigationStarting event
+; Syntax ........: _WV2NAV_ReadArgs($pArgs, ByRef $sUri, ByRef $bUserInitiated, ByRef $bIsRedirected)
+; Parameters ....: $pArgs - the ICoreWebView2NavigationStartingEventArgs of the event
+; Remarks .......: The event of the top-level document and the event of a frame hand
+;                  over the same interface, so both read their arguments here.
 ; ===============================================================================================================================
-Func __WV2NAV_Invoke($pSelf, $pSender, $pArgs)
-    If $pArgs = 0 Then Return $WV2_S_OK
+Func _WV2NAV_ReadArgs($pArgs, ByRef $sUri, ByRef $bUserInitiated, ByRef $bIsRedirected)
+    $sUri = ""
+    $bUserInitiated = False
+    $bIsRedirected = False
+    If $pArgs = 0 Then Return False
 
     Local $tVTable = DllStructCreate("ptr", $pArgs)
     Local $pVTable = DllStructGetData($tVTable, 1)
@@ -258,18 +262,50 @@ Func __WV2NAV_Invoke($pSelf, $pSender, $pArgs)
     Local $pGetIsUserInitiated = DllStructGetData($tMethods, 1, 5)
     ; get_IsRedirected is at index 5
     Local $pGetIsRedirected = DllStructGetData($tMethods, 1, 6)
-    ; put_Cancel is at index 8
-    Local $pPutCancel = DllStructGetData($tMethods, 1, 9)
 
-    Local $sUri = _WV2NAV_StringArg($pGetUri, $pArgs)
+    $sUri = _WV2NAV_StringArg($pGetUri, $pArgs)
 
-    Local $bUserInitiated = False
     Local $aUser = DllCallAddress("long", $pGetIsUserInitiated, "ptr", $pArgs, "int*", 0)
     If Not @error And $aUser[0] = $WV2_S_OK Then $bUserInitiated = $aUser[2] <> 0
 
-    Local $bIsRedirected = False
     Local $aRedirect = DllCallAddress("long", $pGetIsRedirected, "ptr", $pArgs, "int*", 0)
     If Not @error And $aRedirect[0] = $WV2_S_OK Then $bIsRedirected = $aRedirect[2] <> 0
+
+    Return True
+EndFunc   ; ==> _WV2NAV_ReadArgs
+
+; #FUNCTION# ====================================================================================================================
+; Name ..........: _WV2NAV_Cancel
+; Description ...: Internal: cancel the navigation of a NavigationStarting event
+; Syntax ........: _WV2NAV_Cancel($pArgs)
+; Return values .: True when the runtime took the cancel, False otherwise
+; ===============================================================================================================================
+Func _WV2NAV_Cancel($pArgs)
+    If $pArgs = 0 Then Return False
+
+    Local $tVTable = DllStructCreate("ptr", $pArgs)
+    Local $pVTable = DllStructGetData($tVTable, 1)
+    Local $tMethods = DllStructCreate("ptr[10]", $pVTable)
+
+    ; put_Cancel is at index 8
+    Local $pPutCancel = DllStructGetData($tMethods, 1, 9)
+
+    Local $aResult = DllCallAddress("long", $pPutCancel, "ptr", $pArgs, "bool", True)
+    Return (Not @error) And $aResult[0] = $WV2_S_OK
+EndFunc   ; ==> _WV2NAV_Cancel
+
+; #FUNCTION# ====================================================================================================================
+; Name ..........: __WV2NAV_Invoke
+; Description ...: Internal Invoke of the ICoreWebView2NavigationStartingEventHandler
+; Remarks .......: Reads the address, the flags and the redirect state, lets the policy
+;                  decide, then cancels what it refused. A canceled navigation still
+;                  completes, with a failed result.
+; ===============================================================================================================================
+Func __WV2NAV_Invoke($pSelf, $pSender, $pArgs)
+    If $pArgs = 0 Then Return $WV2_S_OK
+
+    Local $sUri, $bUserInitiated, $bIsRedirected
+    _WV2NAV_ReadArgs($pArgs, $sUri, $bUserInitiated, $bIsRedirected)
 
     Local $bCancel = __WV2NAV_Decide($sUri, $bUserInitiated, $bIsRedirected)
     Local $iDecisionError = @error
@@ -280,7 +316,7 @@ Func __WV2NAV_Invoke($pSelf, $pSender, $pArgs)
         ConsoleWrite("[WebView2] The navigation callback could not be called; the navigation was canceled" & @CRLF)
     EndIf
 
-    If $bCancel Then DllCallAddress("long", $pPutCancel, "ptr", $pArgs, "bool", True)
+    If $bCancel Then _WV2NAV_Cancel($pArgs)
     Return $WV2_S_OK
 EndFunc   ; ==> __WV2NAV_Invoke
 
@@ -298,7 +334,7 @@ EndFunc   ; ==> _WV2NAV_StringArg
 
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: __WV2NAV_Decide
-; Description ...: Internal: what the policy makes of one navigation
+; Description ...: Internal: what the policy of this process makes of one navigation
 ; Parameters ....: $sUri           - the address the page navigates to
 ;                  $bUserInitiated - whether a user gesture started it
 ;                  $bIsRedirected  - whether this start continues a redirect chain
@@ -308,8 +344,26 @@ EndFunc   ; ==> _WV2NAV_StringArg
 ;                  a browser and without side effects.
 ; ===============================================================================================================================
 Func __WV2NAV_Decide($sUri, $bUserInitiated, $bIsRedirected)
-    Local $vPolicy = $__g_vWV2NAV_Policy
+    ; The error of the decision has to be carried out by hand: a plain Return of a call
+    ; resets @error
+    Local $bCancel = __WV2NAV_DecideFor($__g_vWV2NAV_Policy, $sUri, $bUserInitiated, $bIsRedirected)
+    Local $iError = @error, $iExtended = @extended
+    Return SetError($iError, $iExtended, $bCancel)
+EndFunc   ; ==> __WV2NAV_Decide
 
+; #FUNCTION# ====================================================================================================================
+; Name ..........: __WV2NAV_DecideFor
+; Description ...: Internal: what one policy makes of one navigation
+; Parameters ....: $vPolicy       - the policy in the form __WV2NAV_IsValidPolicy stored it
+;                  $sUri           - the address the page navigates to
+;                  $bUserInitiated - whether a user gesture started it
+;                  $bIsRedirected  - whether this start continues a redirect chain
+; Return values .: True to cancel the navigation, False to let it happen;
+;                  sets @error = 1 when the callback policy could not be called (cancels)
+; Remarks .......: The policy of the top-level document and the policy of a frame are
+;                  two values with the same rules; both decide here.
+; ===============================================================================================================================
+Func __WV2NAV_DecideFor($vPolicy, $sUri, $bUserInitiated, $bIsRedirected)
     If IsString($vPolicy) Then
         Switch StringLower($vPolicy)
             Case "deny"
@@ -341,7 +395,7 @@ Func __WV2NAV_Decide($sUri, $bUserInitiated, $bIsRedirected)
     If @error Then Return SetError(1, 1, True)
     ; Only an explicit True lets the navigation happen
     Return Not (IsBool($vAnswer) And $vAnswer)
-EndFunc   ; ==> __WV2NAV_Decide
+EndFunc   ; ==> __WV2NAV_DecideFor
 
 ; ===============================================================================================================================
 ; End of WebView2_Navigation.au3

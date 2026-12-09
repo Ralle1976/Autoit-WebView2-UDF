@@ -333,3 +333,87 @@ Aufruf die Instanz nicht verändert.
 
 Die Messwerte des Laufs (PASS-Zahl, Dauer, Architekturen) stehen im Handover
 `docs/wave-6-Autoit-WebView2-UDF.md` und in Abschnitt H von `ACCEPTANCE_TESTS.md`.
+
+## 12. Wave 7: FrameNavigationStarting und die Script-Warteschlange
+
+### 12.1 Nutzerwert
+
+Ein Rahmen innerhalb der Seite navigiert sein eigenes Rechteck: ein Link im `<iframe>`,
+ein Formular darin, ein Script, das die Adresse des Rahmens setzt. Die Richtlinie des
+obersten Dokuments sieht ihn nie — eine Automatisierung, die einen Rahmen festhält, hat
+dafür bisher nichts in der Hand. Die zweite Richtlinie gibt AutoIt das Sagen über die
+Rahmen.
+
+Ein Script, das länger läuft als sein Zeitlimit, antwortet später. Die Antwort landete
+bisher im nächsten Aufruf und wurde dort als dessen Ergebnis ausgegeben — ein Aufruf
+bekam den Text eines fremden Scripts. Jeder Aufruf hat jetzt einen eigenen Empfänger und
+eine eigene Anfrage.
+
+### 12.2 API-Vertrag (`Include/WebView2_FrameNavigation.au3`, `Include/WebView2_ScriptQueue.au3`)
+
+| Kennung | Funktion | Rückgabe bei Erfolg |
+|---|---|---|
+| S-FNAV-1 | `_WebView2_SetFrameNavigationPolicy($vWebView2 [, $vPolicy = "deny"])` | `True` |
+| S-SQ-1 | `_WebView2_ExecuteScript($pWebView2, $sScript [, $iTimeout = 5000])` | das Ergebnis als JSON-Text |
+| S-SQ-2 | `_WebView2_ExecuteScriptAsync($pWebView2, $sScript [, $fCallback = 0])` | `True` |
+
+`$vPolicy` der Rahmen-Richtlinie hat dieselben vier Formen wie bei der obersten Seite
+(`"deny"`, `"allow"`, Feld von Origins, Funktionsname).
+
+### 12.3 Verhalten
+
+| Kennung | Anforderung |
+|---|---|
+| S-FNAV-2 | Bis die Funktion aufgerufen wird, ändert sich nichts: kein Ereignis wird registriert, Rahmen navigieren, wie die Runtime entscheidet. Der Aufruf registriert `add_FrameNavigationStarting` einmal je Instanz. |
+| S-FNAV-3 | Die Regeln einer Richtlinie sind die Regeln von `S-NAV-6` und `S-NAV-7`: Ursprung ohne Groß-/Kleinschreibung und ohne Vorgabe-Port, Schema-Regel ohne `//`, Rückruf mit Adresse, Klick-Kennzeichen und Umleitungs-Kennzeichen; nur ein explizites `True` lässt die Navigation zu. |
+| S-FNAV-4 | Die Richtlinie der Rahmen und die des obersten Dokuments sind zwei Werte: ein Aufruf der einen ändert die andere nicht. Ein Rahmen erreicht die erste nicht, das oberste Dokument die zweite nicht. |
+| S-FNAV-5 | Eine abgebrochene Rahmen-Navigation endet im Rahmen allein; das oberste Dokument bleibt unberührt und `_WebView2_WaitForNavigation()` meldet sie nicht. |
+| S-FNAV-6 | Ein Rahmen, den eine Seite anlegt und leer lässt, navigiert nach `about:blank`; `"deny"` bricht auch das ab. Eine Seite, die ihre Rahmen mit Script baut, braucht die Schema-Regel `"about"` oder `"allow"`. Der Name des Rahmens gehört nicht zum Ereignis: `add_FrameNavigationStarting` übergibt das WebView2 als Absender. |
+| S-SQ-3 | Jeder Aufruf von `ExecuteScript` bekommt ein eigenes Handler-Objekt, das die Nummer seiner Anfrage trägt, und eine eigene Zeile in der Warteschlange. Die Antwort einer Anfrage kann nur in ihrer Zeile landen. |
+| S-SQ-4 | Gibt ein Aufruf nach Ablauf des Zeitlimits auf, bleibt seine Zeile bestehen: Die verspätete Antwort füllt sie und wird mit ihr verworfen. Der nächste Aufruf wartet auf seine eigene Antwort und kann eine verspätete nie als Ergebnis bekommen. |
+| S-SQ-5 | Eine Zeile wird erst entfernt, wenn ihre Antwort angekommen ist — die Runtime hält den Zeiger des Handler-Objekts bis dahin. Eine Anfrage, die nie antwortet, bleibt für die Prozesslaufzeit in der Warteschlange (`_WV2SQ_Pending()` zählt sie). |
+| S-SQ-6 | `_WebView2_ExecuteScriptAsync()` ruft `$fCallback` mit `($sResult, $bSuccess)` auf, auf dem UI-Thread innerhalb des Completion-Handlers; ohne Rückruf wird die Antwort verworfen. Die Antwort kommt, sobald die UDF das nächste Mal Nachrichten pumpt. |
+| S-SQ-7 | Ein `$fCallback`, das weder 0 noch eine Funktion ist, wird mit `@error = 4` abgelehnt, bevor ein WebView2 berührt wird. |
+
+### 12.4 Fehlertabelle
+
+| Funktion | `@error` | `@extended` | Bedeutung |
+|---|---|---|---|
+| `_WebView2_SetFrameNavigationPolicy` | 1 | 1 | Kein gültiger WebView2-Zeiger |
+| `_WebView2_SetFrameNavigationPolicy` | 1 | 2 | Keine Richtlinie: keiner der beiden Texte, kein Feld von Origins, keine definierte Funktion |
+| `_WebView2_SetFrameNavigationPolicy` | 2 | 1 | Das Ereignis konnte nicht registriert werden |
+| `_WebView2_ExecuteScript` | 4 | 0 | Zeitlimit abgelaufen; das Script läuft in der Seite weiter |
+| `_WebView2_ExecuteScript` | 4 | HRESULT | Die Komplettierung hat einen Fehler gemeldet |
+| `_WebView2_ExecuteScriptAsync` | 4 | 0 | `$fCallback` ist weder 0 noch eine Funktion |
+
+### 12.5 Sicherheit
+
+| Kennung | Invariante |
+|---|---|
+| S-FNAV-SEC-1 | Keine der beiden Richtlinien ist eine Sandbox. Inhalt, der gar nicht navigieren darf, gehört in einen eigenen Prozess oder wird nicht geladen. |
+| S-FNAV-SEC-2 | Die Adresse im Rückruf ist Seiteninhalt und gilt als unvertraut; die UDF schreibt sie nicht auf die Console. |
+| S-SQ-SEC-1 | Der Text einer verspäteten Antwort wird nicht auf die Console geschrieben; die Warteschlange reicht ihn nur an den Aufruf weiter, der ihn angefragt hat. |
+
+### 12.6 Nachweis, Hilfe
+
+| Kennung | Anforderung |
+|---|---|
+| S-FNAV-D-1 | `Examples/Example_FrameNavigation.au3` zeigt die Richtlinien an einer Seite mit Rahmen: `/proof <Verzeichnis>` läuft ohne Interaktion, schreibt `report.txt` und `framenavigation.png` und endet mit `RESULT: ALL CHECKS PASSED`: 15 Prüfungen live, dazu zwei für den Screenshot. |
+| S-SQ-D-1 | `Examples/Example_ScriptQueue.au3` zeigt die Warteschlange: ein Script, das länger läuft als sein Zeitlimit, danach ein Aufruf, der seine eigene Antwort bekommt. `/proof <Verzeichnis>` schreibt `report.txt` und `scriptqueue.png`: 19 Prüfungen live, dazu zwei für den Screenshot. |
+| S-FNAV-D-2, S-SQ-D-2 | README: Feature-Zeile, Dateistruktur, API-Tabelle, Troubleshooting-Zeile. Wiki: API-Referenz. `SECURITY.md` nennt beide Richtlinien und ihre Grenze. |
+| S-FNAV-D-3, S-SQ-D-3 | `tests/au3/FrameNavigationSelfTest.au3` und `tests/au3/ScriptQueueSelfTest.au3` prüfen ohne Browser; `run_checks.py` findet beide über `*SelfTest.au3`. |
+
+### 12.7 Gemessene Grundlagen (Live-Nachweis 2026-12-09)
+
+| Messung | Ergebnis |
+|---|---|
+| Rahmen navigiert zu einer `data:`-Seite, Richtlinie `"allow"` | Das Ereignis feuert, der Rahmen lädt, die Seite meldet die Nachricht des Rahmens |
+| Dieselbe Navigation, Richtlinie `"deny"` | Das Ereignis feuert, der Rahmen lädt nicht, keine Nachricht in 1,5 s |
+| Zulassungsliste `["data"]`, Adresse `https://frame-proof.invalid/x` | Abgebrochen, keine Nachricht |
+| Richtlinie `"deny"` für Rahmen, das oberste Dokument navigiert | Das oberste Dokument navigiert weiter, `_WebView2_WaitForNavigation()` meldet Erfolg |
+| Script läuft 800 ms, Zeitlimit 200 ms | `@error = 4`, `@extended = 0`; die Anfrage bleibt offen |
+| Nächster Aufruf nach diesem Zeitlimit | Antwortet `"OWN"`, nie `"LATE"`; drei Aufrufe nach drei Zeitüberschreitungen antworten jeder für sich |
+| Asynchroner Aufruf mit Rückruf | Der Rückruf wird einmal gerufen, mit dem Ergebnis und `True` |
+
+Die Messwerte des Laufs (PASS-Zahl, Architekturen) stehen im Handover
+`docs/wave-7-Autoit-WebView2-UDF.md` und in Abschnitt I von `ACCEPTANCE_TESTS.md`.

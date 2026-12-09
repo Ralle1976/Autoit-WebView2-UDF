@@ -134,9 +134,12 @@ as SQL literals by `SQLiteManager`'s import/dump code.
   when the page matters. A document that already exists keeps the dialogs it was created
   with; the function must run before the first navigation.
 * `_WebView2_SetNavigationPolicy()` sees only the top-level document. A frame inside the
-  page (`<iframe>`) navigates its own rectangle and never reaches the policy
-  (`FrameNavigationStarting` is deliberately not handled), so the policy is no sandbox:
-  untrusted content that must not navigate at all belongs in its own process or must not
-  be loaded. A page-driven `data:` navigation never raises `NavigationStarting` - the
-  browser refuses it itself, measured on Runtime 158.0.4370.61 - so a `data:` rule in an
-  allow-list only affects addresses the host offers with `_WebView2_NavigateToString()`.
+  page (`<iframe>`) navigates its own rectangle and never reaches that policy. It reaches
+  `_WebView2_SetFrameNavigationPolicy()`, which is a second, separate value: a script that
+  sets only the first keeps the frame behavior of the runtime, so a caller that must hold
+  frames has to set both. Neither policy is a sandbox: untrusted content that must not
+  navigate at all belongs in its own process or must not be loaded. A page-driven `data:`
+  navigation never raises `NavigationStarting` - the browser refuses it itself, measured on
+  Runtime 158.0.4370.61 - so a `data:` rule in an allow-list only affects addresses the
+  host offers with `_WebView2_NavigateToString()`. A frame that a page creates and leaves
+  empty navigates to `about:blank`, which a `"deny"` policy cancels as well.

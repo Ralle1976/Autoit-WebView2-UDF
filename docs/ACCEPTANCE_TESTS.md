@@ -106,10 +106,27 @@ die Demo-Seite ist `PageInteraction_Page.au3`.
 | AT-54 | Gates | `run_checks.py --au3check --autoit3` und `node tests/run-tests.js` grün; die Oberflächen-Prüfung zählt die neue Funktion: 17 UDF-Dateien, 50 Funktionen ↔ 54 README-Zeilen ↔ 50 Wiki-Abschnitte | — |
 | AT-55 | `navigationproof.png` | ein frischer, kontextloser Betrachter vergibt `PASS` gegen `DESIGN.md`, kein `REJECT: AI-SLOP` | — |
 
+## I — Wave 7: FrameNavigationStarting und die Script-Warteschlange
+
+| ID | Prüfung | Erwartet | Spez |
+|---|---|---|---|
+| AT-56 | `tests/au3/FrameNavigationSelfTest.au3` (ohne Browser) | 37 `PASS`-Zeilen: die Vorgabe ist `allow` und registriert kein Ereignis; `deny` bricht auch den leeren Rahmen (`about:blank`) ab; eine Ursprungsliste und eine Schema-Regel entscheiden wie bei der obersten Seite; ein Rückruf lässt nur ein explizites `True` durch, ein undefinierter Name wird gemeldet und bricht ab; die drei Argumente kommen unverändert und in dieser Reihenfolge an; die Rahmen-Politik und die Politik des obersten Dokuments sind zwei Werte; abgelehnte Eingaben 1/1 und 1/2 berühren keine Instanz | S-FNAV-1 … S-FNAV-6 |
+| AT-57 | `AutoIt3_x64.exe Examples/Example_FrameNavigation.au3 /proof <Verzeichnis>` | Exit-Code 0; 17 `PASS`-Zeilen, keine `FAIL`-Zeile; `report.txt` endet mit `RESULT: ALL CHECKS PASSED`; `framenavigation.png` beginnt mit `89504E47` | S-FNAV-D-1 |
+| AT-58 | dasselbe mit `AutoIt3.exe` (x86) | Exit-Code 0 und dieselben 17 `PASS`-Zeilen | S-FNAV-D-1 |
+| AT-59 | `tests/au3/ScriptQueueSelfTest.au3` (ohne Browser) | 35 `PASS`-Zeilen: jede Anfrage hat eine Nummer und ein eigenes Handler-Objekt, das seine Nummer trägt; die Antwort erreicht die eigene Anfrage; die verspätete Antwort einer Anfrage, die aufgegeben hat, erreicht die wartende nicht; ein Timeout und eine fehlgeschlagene Komplettierung sind zu unterscheiden (Fehler 2 und 3, der HRESULT in `@extended`); der Rückruf einer asynchronen Anfrage wird genau einmal gerufen, der einer aufgegebenen nicht; ein undefinierter Name, eine Zahl und ein Name mit Klammern werden mit Fehler 4 abgelehnt | S-SQ-1 … S-SQ-7 |
+| AT-60 | `AutoIt3_x64.exe Examples/Example_ScriptQueue.au3 /proof <Verzeichnis>` | Exit-Code 0; 21 `PASS`-Zeilen; `report.txt` endet mit `RESULT: ALL CHECKS PASSED`; `scriptqueue.png` beginnt mit `89504E47`; das langsame Script endet mit Fehler 4, der nächste Aufruf antwortet `"OWN"` und nie `"LATE"`, drei Aufrufe nach drei Zeitüberschreitungen antworten jeder für sich | S-SQ-D-1 |
+| AT-61 | dasselbe mit `AutoIt3.exe` (x86) | Exit-Code 0 und dieselben 21 `PASS`-Zeilen | S-SQ-D-1 |
+| AT-62 | Rot-Beleg | Gegen eine Kopie, deren Antwort in die neueste Zeile statt in die der Anfrage geht, fallen „die verspätete Antwort erreicht die wartende nicht" und „die nächste Anfrage räumt die Zeile ab"; gegen eine Kopie, deren Rahmen-Politik die des obersten Dokuments liest, fallen 15 Prüfungen; gegen eine Kopie mit dem Guard `$fCallback <> 0` fallen die beiden Prüfungen zu undefinierten Namen | — |
+| AT-63 | Regression | alle sieben Live-Beispiele bleiben bei ihren Zahlen: LiveSmoke 16, PageInteraction 121, ScriptDialogs 51, NavigationPolicy 48, TwoInstances 82, WebMessage callback=116/poll=115, ScriptInjection Exit-Code 0 | — |
+| AT-64 | Gates | `run_checks.py --au3check --autoit3` und `node tests/run-tests.js` grün; die Oberflächen-Prüfung zählt die neue Funktion: 19 UDF-Dateien, 51 Funktionen ↔ 55 README-Zeilen ↔ 51 Wiki-Abschnitte; 14 Selbsttests mit 761 Prüfungen je Architektur | — |
+| AT-65 | `framenavigation-proof.png` und `scriptqueue-proof.png` | ein frischer, kontextloser Betrachter vergibt `PASS` gegen `DESIGN.md`, kein `REJECT: AI-SLOP`; die Pixel tragen die Tokens der `DESIGN.md` und die Seite zeigt die gemessenen Werte | — |
+
 ## Beleg
 
 Die Ergebnisse des Laufs stehen in `docs/RELEASE_CHECKLIST.md` und in
 `docs/wave-3-Autoit-WebView2-UDF.md`; die der zwei Instanzen, der Erzeugung und des
 Instanz-Arguments in `docs/wave-4-Autoit-WebView2-UDF.md`; die der neuen Fenster in
 `docs/wave-5-Autoit-WebView2-UDF.md`; die der
-NavigationStarting-Richtlinie in `docs/wave-6-Autoit-WebView2-UDF.md`.
+NavigationStarting-Richtlinie in `docs/wave-6-Autoit-WebView2-UDF.md`; die der
+Frame-Richtlinie und der Script-Warteschlange in
+`docs/wave-7-Autoit-WebView2-UDF.md`.
