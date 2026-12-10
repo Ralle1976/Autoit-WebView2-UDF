@@ -2,6 +2,7 @@
 #include "WebView2_COM.au3"
 #include "WebView2_Callbacks.au3"
 #include "WebView2_Events.au3"
+#include "WebView2_Reentrancy.au3"
 
 ; #INDEX# =======================================================================================================================
 ; Title .........: WebView2_NewWindow
@@ -245,8 +246,8 @@ Func __WV2NW_Decide($sUri, $bUserInitiated, ByRef $bOpenBrowser)
     EndIf
 
     ; anything else is a callback: a name or a reference decides per request.
-    ; A name Call cannot find sets @error - that block is the defensive answer.
-    Local $vAnswer = Call($vPolicy, $sUri, $bUserInitiated)
+    ; A name that cannot be called sets @error - that block is the defensive answer.
+    Local $vAnswer = _WV2RE_Call($vPolicy, 2, $sUri, $bUserInitiated)
     If @error Then Return SetError(1, 1, True)
     ; Only an explicit True lets the window open
     Return Not (IsBool($vAnswer) And $vAnswer)

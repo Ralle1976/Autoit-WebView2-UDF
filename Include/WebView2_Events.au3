@@ -1,6 +1,7 @@
 #include-once
 #include "WebView2_COM.au3"
 #include "WebView2_Callbacks.au3"
+#include "WebView2_Reentrancy.au3"
 
 ; #INDEX# =======================================================================================================================
 ; Title .........: WebView2_Events
@@ -352,7 +353,7 @@ Func __WV2CB_NavigationCompleted_Invoke($pSelf, $pSender, $pArgs)
 
     ; Call takes a name and a reference alike; "" is none
     Local $vCallback = $__g_aWV2EV_Table[$iRow][$WV2EV_COL_ON_NAVIGATION]
-    If $vCallback <> "" Then Call($vCallback, $bSuccess)
+    If $vCallback <> "" Then _WV2RE_Call($vCallback, 1, $bSuccess)
     Return $WV2_S_OK
 EndFunc   ; ==> __WV2CB_NavigationCompleted_Invoke
 
@@ -447,7 +448,7 @@ Func __WV2CB_WebMessageReceived_Invoke($pSelf, $pSender, $pArgs)
     $__g_aWV2EV_Table[$iRow][$WV2EV_COL_MESSAGE_COUNT] += 1
 
     Local $vCallback = $__g_aWV2EV_Table[$iRow][$WV2EV_COL_ON_MESSAGE]
-    If $vCallback <> "" Then Call($vCallback, $sMessage)
+    If $vCallback <> "" Then _WV2RE_Call($vCallback, 1, $sMessage)
     Return $WV2_S_OK
 EndFunc   ; ==> __WV2CB_WebMessageReceived_Invoke
 

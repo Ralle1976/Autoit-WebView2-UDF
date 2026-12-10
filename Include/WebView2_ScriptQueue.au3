@@ -1,6 +1,7 @@
 #include-once
 #include "WebView2_COM.au3"
 #include "WebView2_Callbacks.au3"
+#include "WebView2_Reentrancy.au3"
 
 ; #INDEX# =======================================================================================================================
 ; Title .........: WebView2_ScriptQueue
@@ -235,10 +236,10 @@ Func _WV2SQ_Answer($iId, $hResult, $pResultJson)
     $__g_aWV2SQ_Rows[$iRow][$WV2SQ_COL_CALLBACK] = 0
     Local $bToNobody = $__g_aWV2SQ_Rows[$iRow][$WV2SQ_COL_ABANDONED] Or $__g_aWV2SQ_Rows[$iRow][$WV2SQ_COL_CLOSED]
     If $bHasCallback Then
-        ; The callback runs inside the completion handler of the runtime: keep it short
-        ; and do not call WebView2 functions in it.
+        ; The callback runs inside the completion handler of the runtime: keep it short.
+        ; A waiting script call from inside it is refused (WebView2_Reentrancy.au3).
         If Not ($__g_aWV2SQ_Rows[$iRow][$WV2SQ_COL_ABANDONED] Or $__g_aWV2SQ_Rows[$iRow][$WV2SQ_COL_CLOSED]) Then _
-                Call($vCallback, $sResult, ($hResult = $WV2_S_OK))
+                _WV2RE_Call($vCallback, 2, $sResult, ($hResult = $WV2_S_OK))
     EndIf
 
     ; Handed over to the callback or to nobody: the content is free at once. A waiting

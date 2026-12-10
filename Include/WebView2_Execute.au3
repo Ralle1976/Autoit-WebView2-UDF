@@ -3,6 +3,7 @@
 #include "WebView2_Callbacks.au3"
 #include "WebView2_Events.au3"
 #include "WebView2_ScriptQueue.au3"
+#include "WebView2_Reentrancy.au3"
 
 ; #INDEX# =======================================================================================================================
 ; Title .........: WebView2_Execute
@@ -16,6 +17,9 @@
 ; completion handler and its own row in the queue of WebView2_ScriptQueue.au3, so the
 ; answer of a script can only reach the call that started it: a script that ran out of
 ; time answers late into its own row, which nobody reads any more.
+;
+; A waiting call from inside a callback of the UDF is refused before it opens a request
+; (WebView2_Reentrancy.au3): no answer can arrive there.
 ;
 ; ===============================================================================================================================
 
@@ -38,8 +42,10 @@
 ; Return values .: Success - JSON result string
 ;                  Failure - Empty string and sets @error:
 ;                  |1 - no WebView2, 2 - the handler could not be created, 3 - ExecuteScript failed
-;                  |4 - no result: the timeout ran out (@extended = 0) or the completion
-;                  |    reported a failure (@extended = the HRESULT it reported)
+;                  |4 - no result: the timeout ran out (@extended = 0), the completion
+;                  |    reported a failure (@extended = the HRESULT it reported), or the
+;                  |    call came from inside a callback of the UDF and was refused at
+;                  |    once (@extended = 0x80010001, RPC_E_CALL_REJECTED)
 ; Author ........: Ralle1976
 ; Remarks .......: Text results are JSON string literals including the quotes; decode
 ;                  them with _WebView2_JsonUnquote. A script that returns undefined or
@@ -50,8 +56,16 @@
 ;                  open until its answer has arrived.
 ;                  A result is cut at 16 777 216 characters. A result that holds an
 ;                  unpaired surrogate never arrives; the call ends with error 4.
+;                  No answer can arrive while a callback of the UDF is running: from
+;                  inside one this function and the page functions of WebView2_Dom.au3
+;                  answer error 4 at once, and the process gets one console line. What
+;                  a callback wants from the page it gets from an event instead;
+;                  _WebView2_ExecuteScriptAsync is not refused, but its answer arrives
+;                  after the callback has returned.
 ; ===============================================================================================================================
 Func _WebView2_ExecuteScript($pWebView2, $sScript, $iTimeout = 5000)
+    ; Refused before a request is opened: nobody could read its answer
+    If _WV2RE_Refused() Then Return SetError(4, @extended, "")
     Local $iId = _WV2EXE_Start($pWebView2, $sScript, 0)
     If @error Then Return SetError(@error, @extended, "")
 
@@ -82,8 +96,10 @@ EndFunc   ; ==> _WebView2_ExecuteScript
 ;                  not arrive while the script stays inside a native call, and not for
 ;                  a control that closes before the answer. The callback runs on the UI
 ;                  thread inside the completion handler: keep it short and do not call
-;                  WebView2 functions inside it. Without a callback the answer is
-;                  dropped as soon as it arrives.
+;                  WebView2 functions inside it. A waiting script call from inside the
+;                  callback is refused at once (error 4, @extended = 0x80010001);
+;                  this function itself is not refused there. Without a callback the
+;                  answer is dropped as soon as it arrives.
 ; ===============================================================================================================================
 Func _WebView2_ExecuteScriptAsync($pWebView2, $sScript, $fCallback = 0)
     ; 0 means "no callback". A name, a reference and everything else has to pass the
@@ -149,6 +165,7 @@ EndFunc   ; ==> _WV2EXE_Start
 ;                  is not theirs.
 ; ===============================================================================================================================
 Func _WV2EXE_ExecuteScriptMatching($pWebView2, $sScript, $sPrefix, $iTimeout = 5000)
+    If _WV2RE_Refused() Then Return SetError(4, @extended, "")
     Local $iId = _WV2EXE_Start($pWebView2, $sScript, 0)
     If @error Then Return SetError(@error, @extended, "")
 

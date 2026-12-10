@@ -3,6 +3,7 @@
 #include "WebView2_Callbacks.au3"
 #include "WebView2_Navigation.au3"
 #include "WebView2_Frames.au3"
+#include "WebView2_Reentrancy.au3"
 
 ; #INDEX# =======================================================================================================================
 ; Title .........: WebView2_FrameNavigation
@@ -261,20 +262,16 @@ EndFunc   ; ==> __WV2FNAV_Decide
 ; Return values .: True to cancel the navigation, False to let it happen;
 ;                  sets @error = 1 when the callback could not be called (cancels),
 ;                  @extended = 1 when it ran with three arguments
-; Remarks .......: Call() answers a signature that does not fit with 0xDEAD/0xBEEF and
-;                  runs nothing, so the second call has no side effect. The callback of
-;                  the top-level document keeps three arguments (WebView2_Navigation.au3).
+; Remarks .......: The call is counted (WebView2_Reentrancy.au3), and a callback with
+;                  three arguments - from before the fourth parameter existed, like the
+;                  callback of the top-level document - runs with three.
 ; ===============================================================================================================================
 Func __WV2FNAV_CallFrame($vCallback, $sUri, $bUserInitiated, $bIsRedirected, $sFrameName)
-    Local $vAnswer = Call($vCallback, $sUri, $bUserInitiated, $bIsRedirected, $sFrameName)
-    If @error = 0xDEAD And @extended = 0xBEEF Then
-        ; A callback from before the fourth parameter existed
-        $vAnswer = Call($vCallback, $sUri, $bUserInitiated, $bIsRedirected)
-        If @error Then Return SetError(1, 1, True)
-        Return SetError(0, 1, Not (IsBool($vAnswer) And $vAnswer))
-    EndIf
-    If @error Then Return SetError(1, 1, True)
-    Return SetError(0, 0, Not (IsBool($vAnswer) And $vAnswer))
+    Local $vAnswer = _WV2RE_CallFewer($vCallback, 4, $sUri, $bUserInitiated, $bIsRedirected, $sFrameName)
+    Local $iError = @error, $iExtended = @extended
+    If $iError Then Return SetError(1, 1, True)
+    ; Only an explicit True of the callback lets the navigation happen
+    Return SetError(0, $iExtended, Not (IsBool($vAnswer) And $vAnswer))
 EndFunc   ; ==> __WV2FNAV_CallFrame
 
 ; ===============================================================================================================================

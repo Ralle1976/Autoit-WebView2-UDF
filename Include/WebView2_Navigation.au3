@@ -2,6 +2,7 @@
 #include "WebView2_COM.au3"
 #include "WebView2_Callbacks.au3"
 #include "WebView2_Events.au3"
+#include "WebView2_Reentrancy.au3"
 
 ; #INDEX# =======================================================================================================================
 ; Title .........: WebView2_Navigation
@@ -390,8 +391,8 @@ Func __WV2NAV_DecideFor($vPolicy, $sUri, $bUserInitiated, $bIsRedirected)
     EndIf
 
     ; anything else is a callback: a name or a reference decides per navigation.
-    ; A name Call cannot find sets @error - that cancel is the defensive answer.
-    Local $vAnswer = Call($vPolicy, $sUri, $bUserInitiated, $bIsRedirected)
+    ; A name that cannot be called sets @error - that cancel is the defensive answer.
+    Local $vAnswer = _WV2RE_Call($vPolicy, 3, $sUri, $bUserInitiated, $bIsRedirected)
     If @error Then Return SetError(1, 1, True)
     ; Only an explicit True lets the navigation happen
     Return Not (IsBool($vAnswer) And $vAnswer)

@@ -1,6 +1,7 @@
 #include-once
 #include "WebView2_Execute.au3"
 #include "WebView2_DomScripts.au3"
+#include "WebView2_Reentrancy.au3"
 
 ; #INDEX# =======================================================================================================================
 ; Title .........: WebView2_Dom
@@ -13,6 +14,10 @@
 ; Each function runs one short JavaScript snippet in the page, so a script can drive a
 ; page the way IE.au3 once drove the Internet Explorer: wait for an element, read it,
 ; set its value, click it. The page needs no knowledge of AutoIt.
+;
+; Every function here waits for the page, so none of them can run from inside a
+; callback of the UDF: there they answer error 4 with @extended = 0x80010001 at once
+; (WebView2_Reentrancy.au3).
 ;
 ; Selectors are CSS selectors; document.querySelector alone decides what is valid. Text
 ; read from the page is untrusted. Text written to the page travels as a JSON string
@@ -54,6 +59,8 @@ Global $__g_iWV2DOM_Serial = 0
 ;                                did not answer until the wait ran out, 3 unexpected result, 4 the page
 ;                                threw an exception)
 ;                            3 - Timeout: the page kept answering that there is no such element
+;                            4 - With @extended = 0x80010001: the call came from inside a callback
+;                                of the UDF and was refused at once; nothing was sent to the page
 ; Author ........: Ralle1976
 ; Remarks .......: Checks immediately, then every 50 ms. A rejected selector ends the wait
 ;                  at once instead of waiting for the timeout. A busy page (a long script,
@@ -82,6 +89,8 @@ Func _WebView2_WaitForElement($vWebView2, $sSelector, $iTimeout = 30000)
         _WV2DOM_Run($pWebView2, _WV2DOM_JsFind(), $sSelector, "", $sValue, $iCheck)
         Local $iError = @error, $iExtended = @extended
         If $iError = 0 Then Return SetError(0, 0, True)
+        ; A refused call is final: polling on would be refused as well
+        If $iError = 4 And $iExtended = $WV2RE_REFUSED Then Return SetError(4, $iExtended, False)
         ; Only "not there yet" is worth another round, and a check that used up its whole
         ; time met a busy page: the next one may get through. Anything else is final.
         If $iError <> 4 Then
@@ -105,13 +114,15 @@ EndFunc   ; ==> _WebView2_WaitForElement
 ;                  $sSelector - CSS selector
 ; Return values .: Success - True if the element exists, False if not (@error = 0 in both cases)
 ;                  Failure - False and sets @error: 1 invalid input or 2 script failed,
-;                            codes as for _WebView2_WaitForElement
+;                            codes as for _WebView2_WaitForElement; 4 with
+;                            @extended = 0x80010001 when the call was refused
 ; Author ........: Ralle1976
 ; ===============================================================================================================================
 Func _WebView2_ElementExists($vWebView2, $sSelector)
     Local $sValue = ""
     _WV2DOM_Run($vWebView2, _WV2DOM_JsFind(), $sSelector, "", $sValue)
-    If @error = 4 Then Return SetError(0, 0, False)
+    ; "No such element" is error 4 with no extension; a refused call is told apart by its extension
+    If @error = 4 And @extended <> $WV2RE_REFUSED Then Return SetError(0, 0, False)
     If @error Then Return SetError(@error, @extended, False)
     Return SetError(0, 0, True)
 EndFunc   ; ==> _WebView2_ElementExists
@@ -128,7 +139,8 @@ EndFunc   ; ==> _WebView2_ElementExists
 ;                  Failure - Empty string and sets @error:
 ;                            1 - Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector)
 ;                            2 - Script failed (@extended: 1 to 4, as for _WebView2_WaitForElement)
-;                            4 - No element matches the selector
+;                            4 - No element matches the selector (@extended = 0), or the call was
+;                                refused (@extended = 0x80010001, see _WebView2_WaitForElement)
 ; Author ........: Ralle1976
 ; Remarks .......: A displayed element gives its innerText: script and style content
 ;                  and hidden children are left out, block elements are separated by a
@@ -157,7 +169,8 @@ EndFunc   ; ==> _WebView2_GetElementText
 ;                  Failure - Empty string and sets @error:
 ;                            1 - Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector)
 ;                            2 - Script failed (@extended: 1 to 4, as for _WebView2_WaitForElement)
-;                            4 - No element matches the selector
+;                            4 - No element matches the selector (@extended = 0), or the call was
+;                                refused (@extended = 0x80010001, see _WebView2_WaitForElement)
 ;                            5 - The element has no value property (@extended 1)
 ; Author ........: Ralle1976
 ; Remarks .......: Checkboxes and radios return the value they submit, not whether they are
@@ -184,7 +197,8 @@ EndFunc   ; ==> _WebView2_GetElementValue
 ;                            1 - Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector,
 ;                                4 empty attribute name)
 ;                            2 - Script failed (@extended: 1 to 4, as for _WebView2_WaitForElement)
-;                            4 - No element matches the selector
+;                            4 - No element matches the selector (@extended = 0), or the call was
+;                                refused (@extended = 0x80010001, see _WebView2_WaitForElement)
 ;                            5 - The attribute is not set (@extended 1)
 ; Author ........: Ralle1976
 ; Remarks .......: The attribute is not the current state: checked, disabled and value change
@@ -215,7 +229,8 @@ EndFunc   ; ==> _WebView2_GetElementAttribute
 ;                            1 - Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector,
 ;                                4 empty property name)
 ;                            2 - Script failed (@extended: 1 to 4, as for _WebView2_WaitForElement)
-;                            4 - No element matches the selector
+;                            4 - No element matches the selector (@extended = 0), or the call was
+;                                refused (@extended = 0x80010001, see _WebView2_WaitForElement)
 ;                            5 - The element has no such property (@extended 1)
 ; Author ........: Ralle1976
 ; Remarks .......: The value is untrusted input: never use it in Execute(), Run(),
@@ -244,7 +259,8 @@ EndFunc   ; ==> _WebView2_GetElementProperty
 ;                            1 - Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector,
 ;                                5 value is neither text nor a number)
 ;                            2 - Script failed (@extended: 1 to 4, as for _WebView2_WaitForElement)
-;                            4 - No element matches the selector
+;                            4 - No element matches the selector (@extended = 0), or the call was
+;                                refused (@extended = 0x80010001, see _WebView2_WaitForElement)
 ;                            5 - The value cannot be set (@extended: 1 element has no value property,
 ;                                2 value has no setter, 4 element is disabled, 5 file input,
 ;                                6 checkbox or radio, 7 select element without an option of that value,
@@ -285,7 +301,8 @@ EndFunc   ; ==> _WebView2_SetElementValue
 ;                  Failure - False and sets @error:
 ;                            1 - Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector)
 ;                            2 - Script failed (@extended: 1 to 4, as for _WebView2_WaitForElement)
-;                            4 - No element matches the selector
+;                            4 - No element matches the selector (@extended = 0), or the call was
+;                                refused (@extended = 0x80010001, see _WebView2_WaitForElement)
 ;                            5 - Not clickable (@extended: 3 element has no click method,
 ;                                4 element is disabled)
 ; Author ........: Ralle1976
@@ -336,6 +353,8 @@ Func _WV2DOM_Run($vWebView2, $sTemplate, $sSelector, $sArg, ByRef $sValue, $iTim
     $sJs = '(function(){return [' & _WebView2_JsonQuote($sToken) & ',' & $sJs & '];})()'
 
     Local $sRaw = _WV2EXE_ExecuteScriptMatching($pWebView2, $sJs, $sPrefix, $iTimeout)
+    ; A refused call hands its error and extension on before anything is classified
+    If @error = 4 And @extended = $WV2RE_REFUSED Then Return SetError(4, @extended, 0)
     ; An empty answer means the script did not run at all
     If @error Or $sRaw == "" Then Return SetError(2, 2, 0)
 

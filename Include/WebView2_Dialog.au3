@@ -2,6 +2,7 @@
 #include "WebView2_COM.au3"
 #include "WebView2_Callbacks.au3"
 #include "WebView2_Events.au3"
+#include "WebView2_Reentrancy.au3"
 
 ; #INDEX# =======================================================================================================================
 ; Title .........: WebView2_Dialog
@@ -331,7 +332,7 @@ Func __WV2DIALOG_Decide($sKind, $sMessage, $sUri, $sDefaultText, ByRef $sResultT
     Local $vCallback = $__g_vWV2DIALOG_Callback
     If IsBool($vCallback) Then Return $vCallback
 
-    Local $vAnswer = Call($vCallback, $sKind, $sMessage, $sUri, $sDefaultText)
+    Local $vAnswer = _WV2RE_Call($vCallback, 4, $sKind, $sMessage, $sUri, $sDefaultText)
     If @error Then Return SetError(1, @error, False)
 
     If IsString($vAnswer) Then
