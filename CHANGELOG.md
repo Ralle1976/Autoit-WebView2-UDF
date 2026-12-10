@@ -209,8 +209,37 @@ All notable changes to the WebView2 UDF are documented here.
 - `tests/au3/ReentrancySelfTest.au3`: self-test without a browser (44 checks) of the
   refusal in every callback that calls user code, of nested callbacks, and of the
   arguments and the `@error`/`@extended` a callback gets and answers.
+- `Examples/Example_CreationMessage.au3`: a second process posts the two window messages
+  of a creation to the script, with a pointer and a result code of its own, while a
+  refused and a real creation run. Both have to end with the result of the runtime
+  (11 checks, x64 and x86; `/nohelper`, and `/variant N` for one of the four kinds of
+  message). The second process is `Examples/includes/CreationMessage_Forger.au3`.
+- `scripts/check_udf_rules.py`: static rule that no code in `Include/` reads `wParam` or
+  `lParam` of a window message; `scripts/run_checks.py` runs it.
+- `tests/au3/CreationSelfTest.au3` grew from 42 to 73 checks: the waits that ask the
+  handler of their creation, a late answer of an earlier creation, and a helper DLL
+  without the export.
+
+### Changed
+
+- `WebView2Helper.dll` in `bin/` was rebuilt for x86 and x64 with the export
+  `WV2Helper_GetHandlerResult`. **Update the DLLs together with the `Include` folder:**
+  the UDF does not use a helper DLL of an earlier version any more. The console says
+  `is older than this UDF, the handlers of AutoIt take over`, and the script runs without
+  the DLL. The waits of a creation moved from `WebView2_Callbacks.au3` to
+  `WebView2_Notify.au3`.
 
 ### Fixed
+
+- The window procedure of a creation took the pointer out of the two window messages of
+  the helper DLL, and any process of the same user can post them: a forged message made
+  the next creation take its pointer for the environment or the controller (measured
+  before the fix: under the four kinds of forged message both creations ended with
+  `@error = 3` and the pointer `0x1234` of the forger). The message only wakes the
+  waiting call now. The result code, the environment or the controller and its
+  `CoreWebView2` are read from the handler the helper DLL made for that creation, so a
+  late answer of an earlier creation is not taken for it either. A refusal of the runtime
+  ends the creation at once with its HRESULT, under that fire as well.
 
 - `_WebView2_ExecuteScript()` returned the late answer of a script that timed out as the
   result of the next call, because every call shared one completion handler and one

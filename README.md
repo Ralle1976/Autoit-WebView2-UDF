@@ -145,7 +145,7 @@ WebView2-UDF/
 │   ├── WebView2_Callbacks.au3       ; COM callback handlers
 │   ├── WebView2_Events.au3          ; Registers the shared navigation and message events once per instance
 │   ├── WebView2_CreateHandlers.au3  ; Completed handlers for creating the environment and controller
-│   ├── WebView2_Notify.au3          ; The window on which the helper DLL reports how a creation ended
+│   ├── WebView2_Notify.au3          ; The window of the helper DLL, and the waits for the end of a creation
 │   ├── WebView2_UserDataFolder.au3  ; The look at the user data folder before a creation starts the runtime
 │   ├── WebView2_COM.au3             ; COM interface definitions
 │   ├── WebView2_Execute.au3         ; Script execution
@@ -212,7 +212,8 @@ WebView2-UDF/
 ├── scripts/                      ; Repository tooling
 │   ├── check_public_hygiene.py   ; Zero-leak scan for public releases
 │   ├── check_protocol.py         ; VTable/struct/DllCall check against WebView2 SDK
-│   ├── run_checks.py             ; Hygiene, protocol, JS syntax, Au3Check and self-tests
+│   ├── check_udf_rules.py        ; Rules of the UDF that a reading of the code keeps
+│   ├── run_checks.py             ; Hygiene, protocol, UDF rules, JS syntax, Au3Check and self-tests
 │   └── webview2_sdk.py           ; WebView2.h parser for SDK nupkg
 │
 ├── docs/                         ; Manual, wiki and the milestone documents
@@ -225,6 +226,7 @@ WebView2-UDF/
 └── Examples/                     ; Basic examples
     ├── Example_NativeWebView2_Basic.au3
     ├── Example_LiveSmoke.au3       ; Non-interactive proof of the installation
+    ├── Example_CreationMessage.au3 ; A second process forges the messages of a creation
     ├── Example_PageInteraction.au3 ; Wait for, read, fill and click page elements
     ├── Example_ScriptDialogs.au3   ; Answer alert, confirm and prompt without a human
     ├── Example_NavigationPolicy.au3 ; Decide what the top-level document's navigation does
@@ -237,6 +239,7 @@ WebView2-UDF/
     ├── Example_ScriptQueue.au3      ; Script calls with and without a callback, one answer each
     ├── Example_RuntimeCheck.au3
     └── includes/                 ; Support files of the examples
+        ├── CreationMessage_Forger.au3   ; The second process of the forged creation message example
         ├── PageInteraction_Page.au3        ; The demo page of the page interaction example
         ├── PageInteraction_Proof.au3       ; Its checks: reading and writing
         ├── PageInteraction_ProofEdges.au3  ; Its checks: refusals, late answers, a blocked page
@@ -775,7 +778,7 @@ policies on one page. `/proof <directory>` writes `report.txt` and `navigation.p
 | The origin list refuses the page that `NavigateToString()` loaded | `NavigateToString()` travels as a `data:` address, which has no origin; add the scheme rule `"data"` to the list, or decide per navigation in the callback |
 | WebView2Loader.dll not found | Put the DLLs in the script directory or in a `bin/` or `Include/` folder (see [INSTALL.md](INSTALL.md)) |
 | `_WebView2_Create()` answers error 7 | The user data folder is a file or lies below one. Use a folder the user can write to |
-| `_WebView2_Create()` answers error 3 or 4 with `@extended = 2` | Each step waited 60 seconds; a machine under full load needs up to 21 seconds for one (measured), so close what keeps the processor busy. A refused creation answers its HRESULT at once — unless an older `WebView2Helper.dll` is found first; use the one that ships in `bin/` |
+| `_WebView2_Create()` answers error 3 or 4 with `@extended = 2` | Each step waited 60 seconds; a machine under full load needs up to 21 seconds for one (measured), so close what keeps the processor busy. A refused creation answers its HRESULT at once, with and without the helper DLL |
 | JavaScript messages not received | Use the WebMessage bridge and register the callback before navigating, or drain the queue with `_WebView2_PollWebMessage()` — not both, each message would arrive twice (see [Examples/Example_WebMessage.au3](Examples/Example_WebMessage.au3)) |
 | Modern website doesn't render | Verify Runtime is installed and up-to-date |
 | `_WebView2_ExecuteScript()` ends with error 4 | No result arrived: the timeout ran out (`@extended` = 0) or the completion reported a failure (`@extended` = the HRESULT). A script that ran out of time keeps running in the page; its late answer goes into its own request and is dropped. `@extended` = 0x80010001: the call came from inside a callback of the UDF, where no answer can arrive - start an asynchronous call instead |

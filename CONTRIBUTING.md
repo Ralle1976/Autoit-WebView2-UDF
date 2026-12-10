@@ -13,7 +13,7 @@ Contributions are welcome when kept focused, verifiable, and clean.
 4. **Verify before opening a PR:**
    - Include reproduction steps or test verification for bug fixes and new behavior.
    - Follow the existing code style and formatting in the touched files.
-   - Run the repository checks (public hygiene, WebView2 protocol, JavaScript syntax) before opening a PR:
+   - Run the repository checks (public hygiene, WebView2 protocol, rules of the UDF, JavaScript syntax) before opening a PR:
      ```bash
      python scripts/run_checks.py
      node tests/run-tests.js
@@ -25,6 +25,7 @@ Contributions are welcome when kept focused, verifiable, and clean.
 
 - `check_public_hygiene.py` scans for leaked secrets, private addresses, local paths and AI artifacts.
 - `check_protocol.py` compares the vtable indices, window message IDs, and `DllCall` signatures of `src/WebView2Helper.c` and the UDF against `WebView2.h` in `bin/webview2.nupkg`. Every vtable access needs a `<method> is at index <n>` comment (UDF) or `<method> is at VTable index <n>` comment (helper) directly above it, and methods that take a struct by value such as `put_Bounds` need an `@AutoItX64` branch.
+- `check_udf_rules.py` reads the code of `Include/` and fails on what no test on one machine can see: code that reads `wParam` or `lParam` of a window message. Any process of the user can post the messages of a creation, so `_WV2CB_NotifyProc` only hands both on to `CallWindowProcW`, and a wait asks the handler of the helper DLL instead.
 
 ## Review Gate
 

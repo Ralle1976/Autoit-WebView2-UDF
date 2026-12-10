@@ -54,14 +54,20 @@ Include/
     WebView2_Callbacks.au3       ; COM callback handlers
     WebView2_Events.au3          ; Registers the shared navigation and message events once per instance
     WebView2_CreateHandlers.au3  ; Completed handlers for creating the environment and controller
-    WebView2_Notify.au3          ; The window on which the helper DLL reports how a creation ended
+    WebView2_Notify.au3          ; The window of the helper DLL, and the waits for the end of a creation
     WebView2_UserDataFolder.au3  ; The look at the user data folder before a creation starts the runtime
     WebView2_COM.au3             ; COM interface definitions
     WebView2_Execute.au3         ; Script execution
+    WebView2_ScriptQueue.au3     ; One completion handler per script call and the queue of their answers
     WebView2_Json.au3            ; JSON string literals for script arguments and results
     WebView2_Dom.au3             ; Page interaction: wait for, read, fill and click elements
     WebView2_DomScripts.au3      ; The script templates WebView2_Dom.au3 sends to the page
     WebView2_Dialog.au3          ; Answer JavaScript dialogs (alert, confirm, prompt)
+    WebView2_NewWindow.au3       ; Decide what a page's window.open() request does
+    WebView2_Navigation.au3      ; Decide what the top-level document's navigation does
+    WebView2_FrameNavigation.au3 ; Decide what the navigation of a frame does
+    WebView2_Frames.au3          ; The events and the table of the instances behind the frame policy
+    WebView2_Reentrancy.au3      ; Counts the handlers that run user code; refuses a waiting script call from inside one
     WebView2_Script.au3          ; Script injection into every document
     WebView2_Capture.au3         ; PNG/JPEG capture of rendered content
 
@@ -149,11 +155,12 @@ Or download manually from Microsoft: https://developer.microsoft.com/microsoft-e
 
 ### WebView2Helper.dll not found
 
-**Symptom:** Console shows `WebView2Helper.dll not found, using fallback mode`; `_WebView2_Create()` can fail with `@error = 4` and the debug line `CreateCoreWebView2Controller failed: 0x802A000C`. Callbacks, script execution, navigation waits, capture and page interaction work without the helper DLL.
+**Symptom:** Console shows `WebView2Helper.dll not found, using fallback mode`, or it names a file and says `is older than this UDF, the handlers of AutoIt take over`; `_WebView2_Create()` can fail with `@error = 4` and the debug line `CreateCoreWebView2Controller failed: 0x802A000C`. Callbacks, script execution, navigation waits, capture and page interaction work without the helper DLL.
 
 **Solution:**
 - Verify `WebView2Helper_x64.dll` or `WebView2Helper_x86.dll` is in one of the search locations from Step 2
 - Check that the architecture matches your AutoIt version (x86 or x64)
+- An older helper DLL is not used: update `bin/` together with the `Include` folder
 - The helper DLL depends on the Visual C++ 2015-2022 Redistributable (`VCRUNTIME140.dll`); install the variant matching your DLL architecture
 
 ### Error 3 or 4 from `_WebView2_Create()`
@@ -169,7 +176,8 @@ UDF that failed; anything else is the HRESULT of the runtime
 - On a machine under full load the runtime needs up to 21 seconds for one step
   (measured); each step waits 60 seconds
 - Use the helper DLL from `bin/` of this version, matching your AutoIt version (x86
-  or x64): an older one reports on a message the UDF does not read
+  or x64). The UDF does not use an older one: the console says `is older than this
+  UDF, the handlers of AutoIt take over`
 - `@error = 6`: do not call `_WebView2_Create()` from inside a WebView2 callback
   while another creation is waiting — create instances one after the other
 

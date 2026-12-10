@@ -141,10 +141,12 @@ Solutions for common WebView2 UDF issues.
    load the runtime needed up to 21 seconds for one step (measured). Close what keeps
    the processor busy.
 
-3. **An older `WebView2Helper.dll` in the search path:** versions before this one
-   reported the result on `WM_USER+100`, which the UDF does not read. A creation still
-   worked, a refused one ended as a timeout. Use the DLL from `bin/` of this version
-   that matches the interpreter (`WebView2Helper_x64.dll` or `WebView2Helper_x86.dll`).
+3. **A helper DLL of an earlier version:** the UDF does not use it, because it needs
+   the export `WV2Helper_GetHandlerResult` of this version. The console names the file
+   and says `is older than this UDF, the handlers of AutoIt take over`; the script runs
+   with the AutoIt-native handlers. Use the DLL from `bin/` of this version that
+   matches the interpreter (`WebView2Helper_x64.dll` or `WebView2Helper_x86.dll`), and
+   update `bin/` together with the `Include` folder.
 
 4. **`@error = 6`:** the script called `_WebView2_Create()` from inside a WebView2
    callback while another creation was waiting. Create instances one after the other.

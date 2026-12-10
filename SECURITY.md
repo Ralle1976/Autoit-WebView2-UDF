@@ -124,6 +124,8 @@ as SQL literals by `SQLiteManager`'s import/dump code.
   when it finally answers, the answer is dropped. A request that never answers keeps its row
   in the script queue, because the runtime still holds the pointer to its completion handler;
   closing the instance clears the rows the runtime answers during the close.
+* A window message never carries a pointer into the UDF. The result of a creation step is
+  read from memory the UDF owns; a posted message only wakes the waiting call.
 * No script call waits inside a callback of the UDF. No answer can arrive while the
   callback runs, so `_WebView2_ExecuteScript()` and the page interaction functions answer
   `@error = 4` with `@extended = 0x80010001` at once, and the process gets one console

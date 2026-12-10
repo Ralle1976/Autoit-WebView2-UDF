@@ -31,6 +31,27 @@ and their magic bytes).
 
 ---
 
+### A Forged Creation Message
+
+A creation step ends with a window message, and any process of the same user can post
+that message. This example starts a second process that posts both messages of a
+creation — with a pointer of its own (`0x1234`) and a result code of its own — while a
+refused and a real creation run. A counting procedure in front of the procedure of the
+UDF watches what arrives and what the UDF kept right after handling it: the creations
+end with the result of the runtime, and the UDF keeps nothing of the forged numbers
+(11 checks, `Exit 0` only when every check passed). It runs on the x86 interpreter
+too; `/nohelper` repeats every check without `WebView2Helper.dll`, and `/variant N`
+posts one of the four kinds of message alone.
+
+```bash
+AutoIt3_x64.exe Examples\Example_CreationMessage.au3 C:\my-creation-output
+```
+
+The second process is `Examples\includes\CreationMessage_Forger.au3`; the example
+starts it itself, and `forger-report.txt` in the output directory lists what it posted.
+
+---
+
 ### Minimal Browser
 
 ```autoit

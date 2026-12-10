@@ -156,10 +156,16 @@ WebView2-UDF/
 │   ├── WebView2_UserDataFolder.au3
 │   ├── WebView2_COM.au3
 │   ├── WebView2_Execute.au3
+│   ├── WebView2_ScriptQueue.au3
 │   ├── WebView2_Json.au3
 │   ├── WebView2_Dom.au3
 │   ├── WebView2_DomScripts.au3
 │   ├── WebView2_Dialog.au3
+│   ├── WebView2_NewWindow.au3
+│   ├── WebView2_Navigation.au3
+│   ├── WebView2_FrameNavigation.au3
+│   ├── WebView2_Frames.au3
+│   ├── WebView2_Reentrancy.au3
 │   ├── WebView2_Capture.au3
 │   └── WebView2_Script.au3
 ├── bin/                        # All DLLs (central location)

@@ -115,14 +115,20 @@ YourProject/
 │   ├── WebView2_Callbacks.au3    # COM callbacks
 │   ├── WebView2_Events.au3       # Shared events, registered once per instance
 │   ├── WebView2_CreateHandlers.au3 # Completed handlers for creating the environment and controller
-│   ├── WebView2_Notify.au3        # The window on which the helper DLL reports how a creation ended
+│   ├── WebView2_Notify.au3        # The window of the helper DLL, and the waits for the end of a creation
 │   ├── WebView2_UserDataFolder.au3 # The look at the user data folder before a creation starts the runtime
 │   ├── WebView2_COM.au3          # COM interfaces
 │   ├── WebView2_Execute.au3       # Script execution
+│   ├── WebView2_ScriptQueue.au3   # One completion handler per script call and the queue of their answers
 │   ├── WebView2_Json.au3          # JSON string literals for script arguments and results
 │   ├── WebView2_Dom.au3           # Page interaction: wait for, read, fill and click elements
 │   ├── WebView2_DomScripts.au3    # The script templates WebView2_Dom.au3 sends to the page
 │   ├── WebView2_Dialog.au3        # Answer JavaScript dialogs (alert, confirm, prompt)
+│   ├── WebView2_NewWindow.au3     # Decide what a page's window.open() request does
+│   ├── WebView2_Navigation.au3    # Decide what the top-level document's navigation does
+│   ├── WebView2_FrameNavigation.au3 # Decide what the navigation of a frame does
+│   ├── WebView2_Frames.au3        # The events and the table of the instances behind the frame policy
+│   ├── WebView2_Reentrancy.au3    # Counts the handlers that run user code; refuses a waiting script call from inside one
 │   ├── WebView2_Capture.au3       # PNG/JPEG capture of rendered content
 │   ├── WebView2_Script.au3        # Script injection into every document
 │   ├── WebView2Helper_x64.dll    # 64-bit helper
@@ -140,6 +146,11 @@ AutoIt-native handlers (console: `WebView2Helper.dll not found, using fallback m
 measured on x64 and x86 with `Example_TwoInstances.au3 /nohelper /proof`. To run a script
 without it on purpose, set `$WV2_USE_HELPER_DLL = False` after the include and before the
 first `_WebView2_Create()`.
+
+The UDF does not use a helper DLL of an earlier version: it needs the export
+`WV2Helper_GetHandlerResult` of this version. The console names the file and says
+`is older than this UDF, the handlers of AutoIt take over`. Update `bin/` together with
+the `Include` folder.
 
 ---
 
@@ -260,8 +271,10 @@ Local $aWebView = _WebView2_Create($hGUI, 0, 0, 800, 600, $sUserDataFolder)
    at once. Use a folder the user can write to
 2. `@extended = 2` on a machine under full load: the runtime needs up to 21 seconds for
    a step there (measured); each step waits 60 seconds
-3. Use the helper DLL from `bin/` that ships with this version — an older one reports
-   on a message the UDF does not read, and a refused creation ends as a timeout
+3. Use the helper DLL from `bin/` that ships with this version, for the interpreter
+   (`WebView2Helper_x64.dll` or `WebView2Helper_x86.dll`). The UDF does not use an
+   older one: the console says `is older than this UDF, the handlers of AutoIt take
+   over`, and the script runs without the DLL
 4. `@error = 6`: the script created a second instance from inside a WebView2 callback
    while the first was still being created. Create instances one after the other
 
