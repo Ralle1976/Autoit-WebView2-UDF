@@ -230,24 +230,39 @@ Solutions for common WebView2 UDF issues.
 
 ---
 
-### ExecuteScript returns the result of an earlier script
+### ExecuteScript returns empty with @error = 4
 
 **Symptoms:**
-- `_WebView2_ExecuteScript()` returns a result that belongs to a script sent earlier
-- The call that sent that script ended with `@error = 4` (no result within its timeout)
+- `_WebView2_ExecuteScript()` returns "" and sets `@error = 4`
+- A page interaction function answers `@error = 4` with `@extended = 0x80010001`
 
-**Cause:**
-- A script that takes longer than the timeout keeps running. Its result arrives at
-  the next call, which returns it as its own result.
+**Causes:**
+- `@extended = 0`: the timeout ran out. The script keeps running in the page. Its answer
+  arrives in the request of the call that timed out and is dropped there - it can never
+  become the result of a later call
+- `@extended = 0x80010001`: the call came from inside a callback of the UDF (a message,
+  navigation, policy, dialog or script callback). No answer can arrive while a callback
+  runs, so the call was refused at once instead of waiting, and the console got one line
+- Any other value: the page reported a failure for the script; the value is its HRESULT
 
 **Solutions:**
 
-1. **Keep scripts short** - each script must answer within its timeout
-
-2. **Use the page interaction functions** - they are safe against a late result:
+1. **Keep scripts short**, or give the call more time:
    ```autoit
-   Local $sStatus = _WebView2_GetElementText($aWebView, "#status")
+   Local $sReport = _WebView2_ExecuteScript($aWebView, "buildReport()", 30000)
    ```
+
+2. **Do not wait for the page inside a callback** - start an asynchronous call and read
+   the answer in its own callback:
+   ```autoit
+   Func _OnWebMessage($sMessage)
+       ; _WebView2_ExecuteScript($aWebView, "...") is refused here
+       _WebView2_ExecuteScriptAsync($aWebView, "save(" & _WebView2_JsonQuote($sMessage) & ")", "_OnSaved")
+   EndFunc
+   ```
+
+3. **Count what is still out** - `_WebView2_ScriptQueuePending()` tells how many calls
+   have not answered yet, over every control of the script
 
 ---
 

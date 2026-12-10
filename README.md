@@ -158,6 +158,7 @@ WebView2-UDF/
 │   ├── WebView2_Navigation.au3      ; Decide what the top-level document's navigation does
 │   ├── WebView2_FrameNavigation.au3 ; Decide what the navigation of a frame does
 │   ├── WebView2_Frames.au3          ; The events and the table of the instances behind the frame policy
+│   ├── WebView2_Reentrancy.au3      ; Counts the handlers that run user code; refuses a waiting script call from inside one
 │   ├── WebView2_Capture.au3         ; PNG/JPEG capture of rendered content
 │   └── WebView2_Script.au3          ; Script injection into every document
 │
@@ -254,7 +255,9 @@ WebView2-UDF/
         ├── TwoInstances_OwnCallbacks.au3   ; The same round with a callback of its own per control
         ├── TwoInstances_Page.au3           ; Its two demo pages and the rows of the readout
         ├── TwoInstances_Proof.au3          ; Its checks behind the /proof switch
-        └── TwoInstances_Picture.au3        ; Its picture: both controls, joined side by side
+        ├── TwoInstances_Picture.au3        ; Its picture: both controls, joined side by side
+        ├── ScriptQueue_Proof.au3           ; Its checks behind the /proof switch
+        └── ScriptQueue_Soak.au3            ; Its checks behind the /soak switch
 ```
 
 ## Quick Start
@@ -501,6 +504,12 @@ into its own request, which nobody reads any more. Every call has its own comple
 handler, so a late answer can never be mistaken for the result of the next script.
 `_WebView2_ExecuteScriptAsync()` hands the answer to a callback of your choice
 (`YourFunc($sResult, $bSuccess)`) instead of waiting for it.
+
+No script call waits inside a callback of the UDF (a message, navigation, policy,
+dialog or script callback): no answer can arrive there. `_WebView2_ExecuteScript()`
+and the page interaction functions answer `@error = 4` with `@extended = 0x80010001`
+at once. A callback takes what it needs from its arguments, or it starts an
+asynchronous call and reads the answer in its own callback.
 
 ### From JavaScript to AutoIt
 
@@ -769,7 +778,7 @@ policies on one page. `/proof <directory>` writes `report.txt` and `navigation.p
 | `_WebView2_Create()` answers error 3 or 4 with `@extended = 2` | Each step waited 60 seconds; a machine under full load needs up to 21 seconds for one (measured), so close what keeps the processor busy. A refused creation answers its HRESULT at once — unless an older `WebView2Helper.dll` is found first; use the one that ships in `bin/` |
 | JavaScript messages not received | Use the WebMessage bridge and register the callback before navigating, or drain the queue with `_WebView2_PollWebMessage()` — not both, each message would arrive twice (see [Examples/Example_WebMessage.au3](Examples/Example_WebMessage.au3)) |
 | Modern website doesn't render | Verify Runtime is installed and up-to-date |
-| `_WebView2_ExecuteScript()` ends with error 4 | No result arrived: the timeout ran out (`@extended` = 0) or the completion reported a failure (`@extended` = the HRESULT). A script that ran out of time keeps running in the page; its late answer goes into its own request and is dropped |
+| `_WebView2_ExecuteScript()` ends with error 4 | No result arrived: the timeout ran out (`@extended` = 0) or the completion reported a failure (`@extended` = the HRESULT). A script that ran out of time keeps running in the page; its late answer goes into its own request and is dropped. `@extended` = 0x80010001: the call came from inside a callback of the UDF, where no answer can arrive - start an asynchronous call instead |
 | `@error = 5` from `_WebView2_SetElementValue()` | The element refused the value. `@extended`: 4 disabled, 5 file input, 6 checkbox or radio (click it instead), 7 no such option, 8 the browser changed the value (a line break in a single-line input, text in a number field) |
 | `_WebView2_GetElementText()` returns text without its line breaks | The element is not displayed (hidden, or inside a collapsed `<details>`). Such an element is read as written, not as displayed |
 

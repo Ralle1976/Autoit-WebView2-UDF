@@ -371,8 +371,9 @@ Local $sResult = _WebView2_ExecuteScript($aWebView, $sScript [, $iTimeout = 5000
   - 1 = No WebView2 pointer
   - 2 = Completion handler could not be created
   - 3 = ExecuteScript failed (@extended = HRESULT)
-  - 4 = No result: the timeout ran out (@extended = 0) or the completion reported a
-    failure (@extended = the HRESULT it reported)
+  - 4 = No result: the timeout ran out (@extended = 0), the completion reported a
+    failure (@extended = the HRESULT it reported), or the call came from inside a
+    callback of the UDF and was refused at once (@extended = 0x80010001)
 
 **Notes:**
 - Result is JSON-encoded (strings include quotes). Decode a text result with
@@ -382,6 +383,12 @@ Local $sResult = _WebView2_ExecuteScript($aWebView, $sScript [, $iTimeout = 5000
   Every call has its own completion handler and its own request in the queue of
   `WebView2_ScriptQueue.au3`, so the late answer ends in the request of the call that
   timed out and is dropped. It can never become the result of the next call
+- **No waiting inside a callback:** no answer can arrive while a callback of the UDF is
+  running (a message, navigation, policy, dialog or script callback). From inside one
+  this function and the page functions of `WebView2_Dom.au3` answer @error = 4 at once,
+  with @extended = 0x80010001 (`RPC_E_CALL_REJECTED`), and the process gets one console
+  line. A callback takes what it needs from an event, or it starts an asynchronous call,
+  whose answer arrives after the callback has returned
 - A result is cut at 16 777 216 characters. A result holding an unpaired surrogate never
   arrives: the call ends with @error = 4
 - For async operations, use `_WebView2_ExecuteScriptAsync()` with a callback or a polling
@@ -438,7 +445,9 @@ _WebView2_ExecuteScriptAsync($aWebView, $sScript [, $fCallback = 0])
   in `Sleep()` and between its statements. It does not arrive while the script stays
   inside a native call, and not for a control that closes before the answer
 - The callback runs on the UI thread inside the completion handler: keep it short and do
-  not call WebView2 functions inside it
+  not make a waiting call inside it - `_WebView2_ExecuteScript()` and the page functions
+  are refused there (see above). This function itself is not: the script is handed over,
+  and its answer arrives after the callback has returned
 - `$sResult` is the JSON text the page returned (`null` when the script returns `undefined`
   or throws); `$bSuccess` is False when the completion reported a failure
 - A call without a callback keeps the behavior of earlier versions: nothing is collected
@@ -1202,13 +1211,15 @@ of them report through the same codes:
 | 2 | 4 | The page threw an exception (a line on the console) |
 | 3 | 0 | `_WebView2_WaitForElement`: the element did not appear in time |
 | 4 | 0 | No element matches the selector |
+| 4 | 0x80010001 | The call came from inside a callback of the UDF and was refused at once (see `_WebView2_ExecuteScript`) |
 | 5 | 1–8 | The element cannot give or take what was asked (see the function) |
 
 Limits, by design: a call keeps the AutoIt script waiting for at most its timeout (Windows
 messages are pumped meanwhile, so the window stays responsive and web messages still
 arrive); a scripted click is untrusted (`isTrusted = false`), so some sites ignore it; only
 the top-level document is searched - no child frames, no shadow DOM. Use one WebView2 at a
-time: a second call while one waits is not supported.
+time: a second call while one waits is not supported. And none of them waits inside a
+callback of the UDF: there it answers @error = 4 with @extended = 0x80010001 at once.
 
 Everything read from a page is **untrusted** input - see [SECURITY.md](../../SECURITY.md).
 A runnable demo is [Examples/Example_PageInteraction.au3](../../Examples/Example_PageInteraction.au3).
@@ -1235,6 +1246,8 @@ _WebView2_WaitForElement($aWebView, $sSelector [, $iTimeout = 30000])
   - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector, 3 timeout is not a number or is negative)
   - 2 = Script failed (@extended: 1 selector rejected by the page, 2 the page did not answer until the wait ran out, 3 unexpected result, 4 the page threw an exception)
   - 3 = Timeout: the page kept answering that there is no such element
+  - 4 = The call came from inside a callback of the UDF and was refused at once
+    (@extended = 0x80010001)
 
 **Notes:**
 - Checks immediately, then every 50 ms. A rejected selector ends the wait at once instead
@@ -1275,7 +1288,7 @@ Local $bExists = _WebView2_ElementExists($aWebView, "#cookie-banner")
 **Return Value:**
 - `True` - the element exists
 - `False` and @error = 0 - there is no such element
-- `False` and @error: 1 invalid input or 2 script failed, codes as for `_WebView2_WaitForElement`
+- `False` and @error: 1 invalid input or 2 script failed, codes as for `_WebView2_WaitForElement`; 4 with @extended = 0x80010001 when the call was refused inside a callback
 
 **Notes:**
 - Tell "not there" from "the call failed" by @error, not by the return value
@@ -1312,7 +1325,8 @@ Local $sText = _WebView2_GetElementText($aWebView, "#status")
 - Failure: empty string with @error:
   - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector)
   - 2 = Script failed (@extended 1 to 4, as for `_WebView2_WaitForElement`)
-  - 4 = No element matches the selector
+  - 4 = No element matches the selector (@extended = 0), or the call was refused inside a
+    callback (@extended = 0x80010001)
 
 **Notes:**
 - A displayed element gives its `innerText`: script and style content and hidden children
@@ -1352,7 +1366,8 @@ Local $sValue = _WebView2_GetElementValue($aWebView, "#name")
 - Failure: empty string with @error:
   - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector)
   - 2 = Script failed (@extended 1 to 4, as for `_WebView2_WaitForElement`)
-  - 4 = No element matches the selector
+  - 4 = No element matches the selector (@extended = 0), or the call was refused inside a
+    callback (@extended = 0x80010001)
   - 5 = The element has no value property (@extended 1)
 
 **Notes:**
@@ -1384,7 +1399,8 @@ _WebView2_GetElementAttribute($aWebView, $sSelector, $sName)
 - Failure: empty string with @error:
   - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector, 4 empty attribute name)
   - 2 = Script failed (@extended 1 to 4, as for `_WebView2_WaitForElement`)
-  - 4 = No element matches the selector
+  - 4 = No element matches the selector (@extended = 0), or the call was refused inside a
+    callback (@extended = 0x80010001)
   - 5 = The attribute is not set (@extended 1)
 
 **Notes:**
@@ -1424,7 +1440,8 @@ _WebView2_GetElementProperty($aWebView, $sSelector, $sName)
 - Failure: empty string with @error:
   - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector, 4 empty property name)
   - 2 = Script failed (@extended 1 to 4, as for `_WebView2_WaitForElement`)
-  - 4 = No element matches the selector
+  - 4 = No element matches the selector (@extended = 0), or the call was refused inside a
+    callback (@extended = 0x80010001)
   - 5 = The element has no such property (@extended 1)
 
 **Notes:**
@@ -1463,7 +1480,8 @@ _WebView2_SetElementValue($aWebView, $sSelector, $sValue)
 - Failure: `False` with @error:
   - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector, 5 value is neither text nor a number)
   - 2 = Script failed (@extended 1 to 4, as for `_WebView2_WaitForElement`)
-  - 4 = No element matches the selector
+  - 4 = No element matches the selector (@extended = 0), or the call was refused inside a
+    callback (@extended = 0x80010001)
   - 5 = The value cannot be set (@extended: 1 element has no value property, 2 value has no setter, 4 element is disabled, 5 file input, 6 checkbox or radio, 7 select element without an option of that value, 8 the browser did not take the value as it was given)
 
 **Notes:**
@@ -1513,7 +1531,8 @@ _WebView2_ClickElement($aWebView, "#send")
 - Failure: `False` with @error:
   - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 empty selector)
   - 2 = Script failed (@extended 1 to 4, as for `_WebView2_WaitForElement`)
-  - 4 = No element matches the selector
+  - 4 = No element matches the selector (@extended = 0), or the call was refused inside a
+    callback (@extended = 0x80010001)
   - 5 = Not clickable (@extended: 3 element has no click method, 4 element is disabled)
 
 **Notes:**

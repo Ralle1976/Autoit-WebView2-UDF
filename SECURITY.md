@@ -119,11 +119,16 @@ as SQL literals by `SQLiteManager`'s import/dump code.
 * `bin/*.dll` and `bin/webview2.nupkg` are prebuilt Microsoft/AutoIt artifacts that ship
   with the UDF. The C source in `src/` is the reference for `WebView2Helper.dll`; rebuild
   it locally if you need a binary that matches the current source.
-* `_WebView2_ExecuteScript()` returns a late answer as the result of the next call: a
-  script that ran past its timeout keeps running, and when its result arrives before the
-  next call's own result, that call returns it. Keep such scripts short, or use the page
-  interaction functions, which label every script and drop a late answer. A result that
-  contains an unpaired surrogate never arrives: the call ends with `@error = 4`.
+* `_WebView2_ExecuteScript()` never returns the late answer of an earlier call: every call
+  waits for its own request. A script that ran past its timeout keeps running in the page;
+  when it finally answers, the answer is dropped. A request that never answers keeps its row
+  in the script queue, because the runtime still holds the pointer to its completion handler;
+  closing the instance clears the rows the runtime answers during the close.
+* No script call waits inside a callback of the UDF. No answer can arrive while the
+  callback runs, so `_WebView2_ExecuteScript()` and the page interaction functions answer
+  `@error = 4` with `@extended = 0x80010001` at once, and the process gets one console
+  line. A callback takes what it needs from its arguments, or it starts an asynchronous
+  call and reads the answer in its own callback.
 * The escape helpers produce a JSON/JS string literal. They do not HTML-escape, so a
   value that is placed inside an HTML attribute or an HTML `<script>` block must be
   escaped for that context as well. `_WebView2_ExecuteScript()` runs in the page's

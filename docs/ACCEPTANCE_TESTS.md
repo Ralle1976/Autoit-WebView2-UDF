@@ -155,4 +155,5 @@ Instanz-Arguments in `docs/wave-4-Autoit-WebView2-UDF.md`; die der neuen Fenster
 NavigationStarting-Richtlinie in `docs/wave-6-Autoit-WebView2-UDF.md`; die der
 Frame-Richtlinie und der Script-Warteschlange in
 `docs/wave-7-Autoit-WebView2-UDF.md`. Die Messwerte des Urteils über die nächste Welle
-stehen in `EGM_STUFE2.md`; Abschnitt J hat noch keinen Lauf.
+stehen in `EGM_STUFE2.md`. Die Prüfungen aus Abschnitt J, die bisher gelaufen sind
+(AT-66 bis AT-71), stehen in `docs/RELEASE_CHECKLIST.md`.

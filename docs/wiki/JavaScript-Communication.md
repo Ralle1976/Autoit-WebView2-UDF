@@ -91,9 +91,17 @@ If Not @error Then $sTitle = _WebView2_JsonUnquote($sTitle)
 ```
 
 **A late answer.** `_WebView2_ExecuteScript()` returns empty and sets `@error = 4` when a
-script takes longer than its timeout, but the script keeps running. Its result arrives at
-the next call, which returns it as its own result when it gets there first. Keep scripts
-short; the page interaction functions label their scripts and drop such an answer.
+script takes longer than its timeout, but the script keeps running. Its result arrives in
+the request of the call that timed out and is dropped there: every call has a request of
+its own, so a late answer can never become the result of the next call.
+`_WebView2_ScriptQueuePending()` counts the calls whose answer has not arrived yet.
+
+**No waiting inside a callback.** The answer of a script can only arrive after the
+callback it was called from has returned. `_WebView2_ExecuteScript()` and the page
+interaction functions therefore refuse a call from inside a callback of the UDF at once:
+`@error = 4`, `@extended = 0x80010001`, and one console line per process. A callback that
+needs something from the page starts an asynchronous call instead and takes the answer
+in its own callback.
 
 ---
 
@@ -130,7 +138,9 @@ EndFunc
 ```
 
 The callback fires on the UI thread for every posted message; keep it short
-so the message loop stays responsive.
+so the message loop stays responsive. It cannot wait for the page: a script call made
+inside it is refused (`@error = 4`, `@extended = 0x80010001` - see "No waiting inside a
+callback" above).
 
 ### AutoIt Side: Pull Mode (Poll)
 

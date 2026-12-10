@@ -188,14 +188,27 @@ All notable changes to the WebView2 UDF are documented here.
 - `docs/assets/framenavigation-proof.png`: rendered proof of the frame policy page.
 - `Include/WebView2_ScriptQueue.au3`: new module that gives every `ExecuteScript` call a
   completion handler and a request of its own. The handler object carries the number of
-  its request, so an answer can only reach the call that started it.
+  its request, so an answer can only reach the call that started it. A waiting call
+  reads its row by that number and never by a place in the queue, and `_WebView2_Close()`
+  forgets the rows of the instance.
+- `_WebView2_ScriptQueuePending()`: how many script calls of the process have not
+  answered yet. A call that ran into its timeout counts until its late answer arrives;
+  the function reports no error.
 - `Examples/Example_ScriptQueue.au3`: runnable demo of the queue. `/proof` writes a
-  PASS/FAIL report and `scriptqueue.png` (19 checks live, plus two for the capture, x64
-  and x86).
+  PASS/FAIL report and `scriptqueue.png` (26 checks live, plus two for the capture, x64
+  and x86); `/soak` places 12 000 asynchronous calls in 24 blocks. The checks are in
+  `Examples/includes/ScriptQueue_Proof.au3` and `Examples/includes/ScriptQueue_Soak.au3`.
 - `tests/au3/ScriptQueueSelfTest.au3`: self-test of the requests, the answers, the late
-  answer of a script that timed out, the callback of an asynchronous call and the refused
-  callbacks, without a browser (35 checks).
+  answer of a script that timed out, the callback of an asynchronous call, the count of
+  `_WebView2_ScriptQueuePending()` and the refused callbacks, without a browser
+  (43 checks).
 - `docs/assets/scriptqueue-proof.png`: rendered proof of the queue page.
+- `Include/WebView2_Reentrancy.au3`: the counter behind the refusal below. Every handler
+  of the UDF that calls user code goes through it, so the UDF knows when a script call
+  comes from inside a callback.
+- `tests/au3/ReentrancySelfTest.au3`: self-test without a browser (44 checks) of the
+  refusal in every callback that calls user code, of nested callbacks, and of the
+  arguments and the `@error`/`@extended` a callback gets and answers.
 
 ### Fixed
 
@@ -205,6 +218,14 @@ All notable changes to the WebView2 UDF are documented here.
   answer ends in the request of the call that gave up and is dropped. A completion that
   reports a failure ends the call with `@error = 4` and the HRESULT in `@extended`
   (a timeout keeps `@extended = 0`).
+- A waiting script call from inside a callback of the UDF could only run into its
+  timeout, because its answer arrives after the callback has returned: the call ended
+  with `@error = 4` and `@extended = 0` (measured: 1000 to 1010 ms for a limit of
+  1000 ms, in every callback of the UDF). It is refused
+  at once now: `@error = 4`, `@extended = 0x80010001` (`RPC_E_CALL_REJECTED`), one
+  console line per process. The same holds for the page interaction functions of
+  `WebView2_Dom.au3`. A callback takes what it needs from its arguments, or it starts an
+  asynchronous call - `_WebView2_ExecuteScriptAsync()` is not refused.
 - `_WebView2_ExecuteScriptAsync()` never called its `$fCallback` and documented the
   parameter as unused. The callback is called with the answer now
   (`YourFunc($sResult, $bSuccess)`), on the UI thread inside the completion handler.

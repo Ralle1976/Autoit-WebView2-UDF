@@ -11,21 +11,21 @@ is manual and requires explicit maintainer sign-off.
 
 | Gate | Command | Result |
 |------|---------|--------|
-| Hygiene (secrets/paths/AI artifacts) | `python scripts/run_checks.py` | PASSED — 0 findings across 237 files |
-| Protocol check vs WebView2 SDK 1.0.3650.58 | `python scripts/check_protocol.py` | PASSED — 53 UDF vtable accesses, 4 helper vtable accesses, 5 message ids, 8 DllCall signatures, 3 helper DLLs |
+| Hygiene (secrets/paths/AI artifacts) | `python scripts/run_checks.py` | PASSED — 0 findings across 249 files |
+| Protocol check vs WebView2 SDK 1.0.3650.58 | `python scripts/check_protocol.py` | PASSED — 62 UDF vtable accesses, 4 helper vtable accesses, 5 message ids, 8 DllCall signatures, 3 helper DLLs |
 | JS syntax | `node --check` (via run_checks.py) | PASSED — 74 files |
-| AutoIt syntax (Au3Check 3.3.18.0) | via run_checks.py | PASSED — 79 files |
-| AutoIt self-tests | `python scripts/run_checks.py --au3check <Au3Check.exe> --autoit3 <AutoIt3.exe>` | PASSED — 14 files, 761 checks, on the x86 and again on the x64 interpreter |
-| Public safety scan | `node tests/run-tests.js` | PASSED — 240 files, 0 problems |
-| AutoIt static analysis | via run-tests.js | PASSED — 79 files, 0 errors, 0 warnings |
+| AutoIt syntax (Au3Check 3.3.18.0) | via run_checks.py | PASSED — 88 files |
+| AutoIt self-tests | `python scripts/run_checks.py --au3check <Au3Check.exe> --autoit3 <AutoIt3.exe>` | PASSED — 15 files, 826 checks, on the x86 and again on the x64 interpreter |
+| Public safety scan | `node tests/run-tests.js` | PASSED — 252 files, 0 problems |
+| AutoIt static analysis | via run-tests.js | PASSED — 88 files, 0 errors, 0 warnings |
 | JS bridge tests | via run-tests.js | 13 passed, 0 failed |
 | Script injection tests | via run-tests.js | 11 passed, 0 failed |
 | Page interaction tests | via run-tests.js | 17 + 6 + 9 passed, 0 failed |
 | Extension CSP tests | via run-tests.js | 3 passed, 0 failed |
-| Docs/UDF surface alignment | via run-tests.js | 19 UDF files, 51 functions ↔ 55 README rows ↔ 51 wiki sections |
+| Docs/UDF surface alignment | via run-tests.js | 21 UDF files, 52 functions ↔ 56 README rows ↔ 52 wiki sections |
 
 `run_checks.py` runs the self-tests with the interpreter it is given. To cover both
-architectures, call it a second time with `AutoIt3_x64.exe`. The fourteen self-tests:
+architectures, call it a second time with `AutoIt3_x64.exe`. The fifteen self-tests:
 
 | Self-test | Checks | What it executes |
 |-----------|--------|------------------|
@@ -42,7 +42,8 @@ architectures, call it a second time with `AutoIt3_x64.exe`. The fourteen self-t
 | `NewWindowSelfTest.au3` | 57 | the policy texts, the decision of every policy, the callback arguments, refused inputs |
 | `NavigationSelfTest.au3` | 71 | the navigation policy texts, the decision of every policy, the origin and scheme rules, the callback arguments, refused inputs |
 | `RegistrySelfTest.au3` | 29 | the event table |
-| `ScriptQueueSelfTest.au3` | 35 | the requests and their handler objects, the answer of the own request, the late answer of a script that timed out, the callback of an asynchronous call, refused callbacks |
+| `ReentrancySelfTest.au3` | 44 | the refusal of a waiting script call in every callback that calls user code, nested callbacks, the one console line, the arguments and the error macros a callback gets and answers |
+| `ScriptQueueSelfTest.au3` | 43 | the requests and their handler objects, the answer of the own request, the late answer of a script that timed out, the callback of an asynchronous call, the count of `_WebView2_ScriptQueuePending()`, the row of a closed instance, refused callbacks |
 
 Three fixes of a creation are guarded by a check that was run against a broken copy:
 the controller fence (`CreationSelfTest.au3` fails two checks with an empty fence and one
@@ -50,6 +51,17 @@ without its call in `_WebView2_Create()`), the window of the UDF (five checks fa
 without it) and the message ids of the helper DLL (`check_protocol.py` fails on a UDF
 constant that differs, on a base it cannot compute and on one changed message id in a
 DLL).
+
+The refusal of a waiting call from inside a callback is guarded the same way: against
+sixteen broken copies of the UDF, one at a time - no guard in front of the script call
+or in front of the page functions, a handler that does not count itself, a depth that
+never falls, a line for every refusal, a wrapper that loses `@error`/`@extended`, a
+polling call that goes on after a refusal, a page function that swallows it -
+`ReentrancySelfTest.au3` fails between one and 21 named checks, on the x86 and on the
+x64 interpreter. Live, the line of the proof that waits inside the message callback was
+red with the UDF from before the cut (27 PASS, 1 FAIL: error 4 after 1002 ms on x64 and
+1005 ms on x86, `@extended = 0`) and is green with the new one (28 PASS: refused at
+once).
 
 ## Live proof (machine with WebView2 Runtime required)
 
@@ -66,7 +78,8 @@ interpreter.
 | Navigation policy | `Example_NavigationPolicy.au3 /proof <dir>` | 48 PASS, exit 0 (x64, x86) |
 | Frame navigation policy | `Example_FrameNavigation.au3 /proof <dir>` | 27 PASS, exit 0 (x64, x86) |
 | Frame navigation soak | `Example_FrameNavigation.au3 /soak` | 2 PASS, exit 0 (x64, x86); 300 frames created and removed: +40 KB (x64), +0 KB (x86); 50 cycles of creating and closing a control, without the policy +440 KB and with it +420 KB (x64), +240 KB and +280 KB (x86) |
-| Script queue | `Example_ScriptQueue.au3 /proof <dir>` | 21 PASS, exit 0 (x64, x86) |
+| Script queue | `Example_ScriptQueue.au3 /proof <dir>` | 28 PASS, exit 0 (x64, x86) |
+| Script queue soak | `Example_ScriptQueue.au3 /soak` | 2 PASS, exit 0 (x64, x86); 12 000 asynchronous calls in 24 blocks, every callback ran once, 0 open; from the first to the last block 0.21 → 0.19 ms per call (x64), 0.25 → 0.23 ms (x86); working set of the script +492 KB (x64), +480 KB (x86) |
 | Two instances | `Example_TwoInstances.au3 /proof <dir>` | 82 PASS, exit 0 (x64, x86); `/nohelper` 83 PASS (x64, x86) |
 | Web message bridge | `Example_WebMessage.au3 /proof` | callback=116, poll=115 (x64, x86) |
 | Script injection | `Example_ScriptInjection.au3 /proof` | 102 messages from a page that never calls `postMessage` (x64, x86) |
@@ -124,6 +137,11 @@ still open.
 - `_WebView2_ExecuteScriptAsync()` never called its callback. It gets the answer now
   (`YourFunc($sResult, $bSuccess)`), and a callback that is no function is refused with
   error 4.
+- A script call made from inside a callback of the UDF waited for its whole timeout and
+  ended with error 4, because no answer can arrive while the callback runs. From inside
+  a callback `_WebView2_ExecuteScript()` and the page interaction functions answer error
+  4 with `@extended = 0x80010001` at once now, and the process gets one console line.
+  `_WebView2_ExecuteScriptAsync()` still works there.
 
 ## Known limitations (documented, non-blocking)
 
@@ -154,6 +172,9 @@ still open.
 - The callback of `_WebView2_ExecuteScriptAsync()` arrives when the UDF pumps messages
   the next time; a script that waits in its own message loop without calling the UDF
   never gets it.
+- No script call waits inside a callback of the UDF: `_WebView2_ExecuteScript()` and
+  the page interaction functions are refused there (error 4, `@extended = 0x80010001`).
+  A callback that needs something from the page starts an asynchronous call.
 
 ## Zero-leak status
 
