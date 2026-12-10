@@ -21,7 +21,7 @@ This UDF enables embedding modern web content into AutoIt3 GUI applications usin
 - **New Windows**: Decide what a `window.open()` or `target="_blank"` request does - block it (default, as Playwright and Puppeteer do), let the runtime decide, open a web address in the system browser, or decide per request in an AutoIt function (`_WebView2_SetNewWindowPolicy`)
 - **Script Dialogs**: Answer `alert`, `confirm` and `prompt` without a human click — dismiss them (the default, as Playwright and Puppeteer do), accept them, or decide per dialog in an AutoIt function (`_WebView2_SetScriptDialogCallback`)
 - **Navigation Policy**: Decide what the top-level document's navigation does - block every navigation (default), let the runtime decide, keep an allow-list of origins, or decide per navigation in an AutoIt function (`_WebView2_SetNavigationPolicy`)
-- **Frame Navigation Policy**: The same four policies for the frames of the page - an iframe navigates its own rectangle and never reaches the policy of the top-level document (`_WebView2_SetFrameNavigationPolicy`)
+- **Frame Navigation Policy**: The same four policies for the frames of the page - an iframe navigates its own rectangle and never reaches the policy of the top-level document; a callback gets the name of the frame as a fourth argument (`_WebView2_SetFrameNavigationPolicy`)
 - **Content Capture**: Screenshot of the rendered page via `_WebView2_CapturePreview` (PNG/JPEG)
 - **Developer Tools**: Chrome DevTools (F12) for debugging
 - **GPU Acceleration**: Hardware-accelerated rendering
@@ -157,6 +157,7 @@ WebView2-UDF/
 │   ├── WebView2_NewWindow.au3       ; Decide what a page's window.open() request does
 │   ├── WebView2_Navigation.au3      ; Decide what the top-level document's navigation does
 │   ├── WebView2_FrameNavigation.au3 ; Decide what the navigation of a frame does
+│   ├── WebView2_Frames.au3          ; The events and the table of the instances behind the frame policy
 │   ├── WebView2_Capture.au3         ; PNG/JPEG capture of rendered content
 │   └── WebView2_Script.au3          ; Script injection into every document
 │
@@ -226,10 +227,13 @@ WebView2-UDF/
     ├── Example_PageInteraction.au3 ; Wait for, read, fill and click page elements
     ├── Example_ScriptDialogs.au3   ; Answer alert, confirm and prompt without a human
     ├── Example_NavigationPolicy.au3 ; Decide what the top-level document's navigation does
+    ├── Example_FrameNavigation.au3  ; Decide what the navigation of a frame does
+    ├── Example_NewWindow.au3        ; Decide what a page's window.open() request does
     ├── Example_TwoInstances.au3    ; Two controls in one window, each with its own callbacks
     ├── Example_CapturePreview.au3
     ├── Example_ScriptInjection.au3 ; Read values from a page that never calls postMessage
     ├── Example_WebMessage.au3
+    ├── Example_ScriptQueue.au3      ; Script calls with and without a callback, one answer each
     ├── Example_RuntimeCheck.au3
     └── includes/                 ; Support files of the examples
         ├── PageInteraction_Page.au3        ; The demo page of the page interaction example
@@ -238,8 +242,13 @@ WebView2-UDF/
         ├── PageInteraction_ProofKit.au3    ; Counting and comparing
         ├── ScriptDialogs_Page.au3          ; The demo page of the script dialog example
         ├── ScriptDialogs_Proof.au3         ; Its checks: policies, callback, dialog during a wait
+        ├── FrameNavigation_Page.au3        ; The pages of the frame navigation example
+        ├── FrameNavigation_Proof.au3       ; Its checks behind the /proof switch
+        ├── FrameNavigation_Memory.au3      ; Its memory check and the checks behind the /soak switch
         ├── NavigationPolicy_Page.au3       ; The demo page and the allowed page of the navigation example
         ├── NavigationPolicy_Proof.au3      ; Its checks behind the /proof switch
+        ├── NewWindow_Page.au3              ; The pages of the new window example
+        ├── NewWindow_Proof.au3             ; Its checks behind the /proof switch
         ├── TwoInstances_Live.au3           ; The interactive path of the two-instance example
         ├── TwoInstances_Actions.au3        ; What the left control does and what the host received
         ├── TwoInstances_OwnCallbacks.au3   ; The same round with a callback of its own per control
@@ -437,11 +446,11 @@ failures through `@error`/`@extended` (see [Working with page elements](#working
 |----------|-------------|
 | `_WebView2_SetNavigationPolicy()` | Decide what the top-level document's navigation does: block every navigation (default), let the runtime decide, keep an allow-list of origins, or decide per navigation in an AutoIt function |
 
-### Frame Navigation Policy (WebView2_FrameNavigation.au3, included by WebView2_Native.au3)
+### Frame Navigation Policy (WebView2_FrameNavigation.au3, WebView2_Frames.au3, included by WebView2_Native.au3)
 
 | Function | Description |
 |----------|-------------|
-| `_WebView2_SetFrameNavigationPolicy()` | Decide what the navigation of a frame does: block every frame navigation (default), let the runtime decide, keep an allow-list of origins, or decide per navigation in an AutoIt function |
+| `_WebView2_SetFrameNavigationPolicy()` | Decide what the navigation of a frame does: block every frame navigation (default), let the runtime decide, keep an allow-list of origins, or decide per navigation in an AutoIt function that gets the name of the frame |
 
 ### Content Capture (WebView2_Capture.au3, included by WebView2_Native.au3)
 

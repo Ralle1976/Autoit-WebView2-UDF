@@ -153,20 +153,38 @@ All notable changes to the WebView2 UDF are documented here.
   navigation of a frame does — an iframe navigates its own rectangle and never reaches
   `_WebView2_SetNavigationPolicy()`. The same four policies as for the top-level
   document: `"deny"` (default), `"allow"`, an allow-list of origins and a function that
-  decides per navigation (`YourFunc($sUri, $bUserInitiated, $bIsRedirected)`). The event
-  is registered by the first call, once per instance; a script that never calls the
-  function keeps the behavior of the runtime. The policy of the frames and the policy of
-  the top-level document are two values (`ICoreWebView2::add_FrameNavigationStarting`).
-- `Include/WebView2_FrameNavigation.au3`: new module holding the frame policy (included
-  by `WebView2_Native.au3`). The arguments of the event and the rules of a policy are
-  shared with `WebView2_Navigation.au3` — the runtime hands over the same
-  `ICoreWebView2NavigationStartingEventArgs` for both events.
+  decides per navigation (`YourFunc($sUri, $bUserInitiated, $bIsRedirected, $sFrameName)`).
+  The events are registered by the first call, once per instance; a script that never
+  calls the function keeps the behavior of the runtime. The policy of the frames and the
+  policy of the top-level document are two values.
+- The callback gets the name of the frame as its fourth argument. The name is page
+  content: it is read from the frame at every navigation, goes to the callback and
+  nowhere else. A function with three parameters stays valid - it is called without the
+  name, and the instance writes one console line that says so.
+- The decision is made in two layers. The event of the instance
+  (`ICoreWebView2::add_FrameNavigationStarting`) comes for every frame but hands over
+  no frame: it never calls the callback and reads no name. Every frame created after the
+  call gets an event of its own (`ICoreWebView2_4::add_FrameCreated`,
+  `ICoreWebView2Frame2::add_NavigationStarting`, frames nested in a frame through
+  `ICoreWebView2Frame7::add_FrameCreated`), and that event decides alone. A frame without
+  an event of its own — created before the call, or on a runtime from before
+  `ICoreWebView2Frame2` (1.0.1108.44) — is decided by the first layer: `"deny"`,
+  `"allow"` and an allow-list decide it, a function cannot, so the frame is canceled and
+  the instance writes one console line. Call the function before the first navigation.
+- A runtime without `ICoreWebView2_4` (before 1.0.902.49) gets nothing registered: the
+  function answers `@error = 2` and `@extended = 2`.
+- `Include/WebView2_FrameNavigation.au3` holds the policy, `Include/WebView2_Frames.au3`
+  the events, the interfaces and the table of the instances (both included by
+  `WebView2_Native.au3`). The table has one row per instance and no pointer to a frame;
+  `_WebView2_Close()` forgets the row.
 - `Examples/Example_FrameNavigation.au3`: runnable demo with the policies on a page with
-  a frame. `/proof` writes a PASS/FAIL report and `framenavigation.png` (14 checks live,
-  plus two for the capture, x64 and x86).
-- `tests/au3/FrameNavigationSelfTest.au3`: self-test of the decision of every policy,
-  the independence of the two policies, the callback arguments and the refused inputs,
-  without a browser (37 checks).
+  frames. `/proof` writes a PASS/FAIL report and `framenavigation.png` (25 checks live,
+  plus two for the capture, x64 and x86). `/soak` creates and removes 300 frames and
+  runs 50 cycles of creating and closing a control, three times without the policy and
+  three times with it.
+- `tests/au3/FrameNavigationSelfTest.au3`: self-test without a browser (50 checks) of
+  the decision of every policy, the two layers, the name of the frame, the two console
+  lines and the refused inputs; `tests/au3/FakeFrameKit.au3` holds its fake frames.
 - `docs/assets/framenavigation-proof.png`: rendered proof of the frame policy page.
 - `Include/WebView2_ScriptQueue.au3`: new module that gives every `ExecuteScript` call a
   completion handler and a request of its own. The handler object carries the number of

@@ -1721,35 +1721,41 @@ _WebView2_Navigate($aWebView, "https://example.com/order")
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | $vWebView2 | Array/Ptr | WebView2 handle array from _WebView2_Create, or the raw ICoreWebView2 pointer |
-| $vPolicy | String/Array | Optional. `"deny"` (default) cancels every navigation of a frame, `"allow"` lets the runtime decide, an array of origins keeps an allow-list, a function name decides per navigation (see below) |
+| $vPolicy | String/Array | Optional. `"deny"` (default) cancels every navigation of a frame, `"allow"` lets the runtime decide, an array of origins keeps an allow-list, a function name decides per navigation and gets the name of the frame (see below) |
 
 **Return Value:**
 - Success: `True`
 - Failure: `False` with @error:
   - 1 = Invalid input (@extended: 1 no WebView2 pointer, 2 not a policy - not one of the two texts, not an array of origins and not a defined function)
-  - 2 = The event could not be registered (@extended: 1)
+  - 2 = The events could not be registered (@extended: 1 the runtime refused one - what was taken stays registered; 2 the runtime has no `ICoreWebView2_4`, from 1.0.902.49 on - nothing is registered)
 
 **Notes:**
-- A script that never calls the function keeps the behavior of the runtime: the event is registered by the first call, once per instance.
+- A script that never calls the function keeps the behavior of the runtime: the two events of the instance are registered by the first call, once per instance.
 - The rules of a policy are the rules of `_WebView2_SetNavigationPolicy()`: an origin entry compares scheme and host without their case and without the default port, an entry without `//` is a scheme rule.
 - A frame that a page creates and leaves empty navigates to `about:blank`. A `"deny"` policy cancels that as well, so a page that builds its frames with scripts needs the scheme rule `"about"` or an `"allow"` policy.
-- A function name is called as `YourFunc($sUri, $bUserInitiated, $bIsRedirected)` - the same three values as the policy of the top-level document. The name of the frame is not part of the event: `add_FrameNavigationStarting` hands over the WebView2 as the sender, not the frame.
+- A function name is called as `YourFunc($sUri, $bUserInitiated, $bIsRedirected, $sFrameName)`: the three values the policy of the top-level document gets, and as the fourth the name of the frame. Return `True` to let the navigation happen; anything else cancels it. The name is page content and no identity: two frames may carry the same name, a frame without one hands over `""`, and the UDF stores it nowhere.
+- A function with three parameters stays valid: it is called without the name and decides, and the instance writes one console line that says so. The callback of the top-level document keeps its three arguments.
+- Call the function before the first navigation. Every frame created afterwards gets an event of its own, and there the callback decides. A frame that existed before the call is decided by an event that hands over no frame and no name: `"deny"`, `"allow"` and an array decide it there, a callback cannot - the frame is canceled and the instance writes one console line that says so. A reload creates the frames after the call. The same is true for every frame on a runtime from before `ICoreWebView2Frame2` (1.0.1108.44).
 - The callback runs while the frame waits: it must not call a WebView2 function.
 - A canceled frame navigation ends in the frame alone; the top-level document is not touched and `_WebView2_WaitForNavigation()` does not report it.
 - One policy per process; each instance keeps its own event, the last policy set wins. The policy of the top-level document and this policy are two values: setting one leaves the other alone.
 
 **Example:**
 ```autoit
-Func _OnFrameNavigation($sUri, $bUserInitiated, $bIsRedirected)
-    Return $sUri = "about:blank"   ; the empty frame a page creates may stay empty
+Func _OnFrameNavigation($sUri, $bUserInitiated, $bIsRedirected, $sFrameName)
+    Return $sFrameName = "help" And StringLeft($sUri, 20) = "https://example.com/"
 EndFunc
 
 _WebView2_SetFrameNavigationPolicy($aWebView, "_OnFrameNavigation")
 ```
 
+Only the frame called `help` may navigate, and only inside `https://example.com/`; every
+other frame stays as it is.
+
 A runnable demo with the policies is
-[Examples/Example_NavigationPolicy.au3](../../Examples/Example_NavigationPolicy.au3); `/proof`
-writes a report and a screenshot.
+[Examples/Example_FrameNavigation.au3](../../Examples/Example_FrameNavigation.au3); `/proof <directory>`
+writes a report and a screenshot (27 checks, on x86 and x64), and `/soak` creates and
+removes 300 frames and runs 50 cycles of creating and closing a control.
 
 ---
 

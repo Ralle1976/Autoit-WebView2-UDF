@@ -35,7 +35,7 @@ architectures, call it a second time with `AutoIt3_x64.exe`. The fourteen self-t
 | `CreationSelfTest.au3` | 42 | the helper protocol, the controller fence, the guards of a creation |
 | `DialogSelfTest.au3` | 41 | the dialog rules, the argument pass-through, refused inputs |
 | `DomSelfTest.au3` | 136 | the plumbing of the page scripts |
-| `FrameNavigationSelfTest.au3` | 37 | the frame policy texts, the decision of every policy, the two policies apart, the callback arguments, refused inputs |
+| `FrameNavigationSelfTest.au3` | 50 | the frame policy texts, the decision of every policy, the two layers of the events, the name of the frame, the two console lines, the refused inputs |
 | `InstanceSelfTest.au3` | 48 | what belongs to one instance |
 | `JsonSelfTest.au3` | 93 | the JSON quoting |
 | `MessageQueueSelfTest.au3` | 11 | the message queue of each instance |
@@ -64,7 +64,8 @@ interpreter.
 | Script dialogs | `Example_ScriptDialogs.au3 /proof <dir>` | 51 PASS, exit 0 (x64, x86) |
 | New windows | `Example_NewWindow.au3 /proof <dir>` | 30 PASS, exit 0 (x64, x86) |
 | Navigation policy | `Example_NavigationPolicy.au3 /proof <dir>` | 48 PASS, exit 0 (x64, x86) |
-| Frame navigation policy | `Example_FrameNavigation.au3 /proof <dir>` | 17 PASS, exit 0 (x64, x86) |
+| Frame navigation policy | `Example_FrameNavigation.au3 /proof <dir>` | 27 PASS, exit 0 (x64, x86) |
+| Frame navigation soak | `Example_FrameNavigation.au3 /soak` | 2 PASS, exit 0 (x64, x86); 300 frames created and removed: +40 KB (x64), +0 KB (x86); 50 cycles of creating and closing a control, without the policy +440 KB and with it +420 KB (x64), +240 KB and +280 KB (x86) |
 | Script queue | `Example_ScriptQueue.au3 /proof <dir>` | 21 PASS, exit 0 (x64, x86) |
 | Two instances | `Example_TwoInstances.au3 /proof <dir>` | 82 PASS, exit 0 (x64, x86); `/nohelper` 83 PASS (x64, x86) |
 | Web message bridge | `Example_WebMessage.au3 /proof` | callback=116, poll=115 (x64, x86) |
@@ -115,7 +116,7 @@ still open.
   rectangle and never reached the policy of the top-level document. One call decides for
   every frame navigation of the instance: `_WebView2_SetFrameNavigationPolicy()` blocks
   it (default), lets the runtime decide, keeps an allow-list of origins, or lets a
-  callback decide per navigation.
+  callback decide per navigation - with the name of the frame as its fourth argument.
 - `_WebView2_ExecuteScript()` returned the late answer of a script that timed out as the
   result of the next call. Every call has its own completion handler and its own request
   now, so a late answer is dropped; a completion that reports a failure ends the call
@@ -140,10 +141,13 @@ still open.
   function; accepting `beforeunload` lets a page leave without asking.
 - New windows: one policy per process (the last call wins for all instances); the
   callback runs while the page waits and must not call a WebView2 function.
-- Frame navigation: one policy per process (the last call wins for all instances); the
-  callback sees no frame name, because `add_FrameNavigationStarting` hands over the
-  WebView2 as the sender; a `"deny"` policy also cancels the `about:blank` navigation of
-  a frame a page creates and leaves empty.
+- Frame navigation: one policy per process (the last call wins for all instances); call
+  the function before the first navigation. Only the event of a frame knows the frame and
+  its name, and a frame that existed before the call has none: a callback policy cancels
+  such a frame and the instance writes one console line, the same for every frame on a
+  runtime from before `ICoreWebView2Frame2` (1.0.1108.44). The name is page content and
+  no identity - two frames may carry the same name. A `"deny"` policy also cancels the
+  `about:blank` navigation of a frame a page creates and leaves empty.
 - A request of a script that never answers stays in the queue of `WebView2_ScriptQueue.au3`
   for the process lifetime: the runtime may still call its handler, so the handler object
   must not be freed.

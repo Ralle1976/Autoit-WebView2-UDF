@@ -143,3 +143,10 @@ as SQL literals by `SQLiteManager`'s import/dump code.
   Runtime 158.0.4370.61 - so a `data:` rule in an allow-list only affects addresses the
   host offers with `_WebView2_NavigateToString()`. A frame that a page creates and leaves
   empty navigates to `about:blank`, which a `"deny"` policy cancels as well.
+* The callback of the frame policy gets the name of the frame as its fourth argument. The
+  name is page content: the page picks it, two frames may carry the same name, and a frame
+  without one hands over `""`. Decide by the address; a decision that trusts the name
+  alone trusts the page. Call the function before the first navigation: a frame that
+  existed before the call has no event that knows it, so a callback policy cancels it and
+  the UDF writes one console line per instance. A callback with three parameters is called
+  without the name and decides the same way.

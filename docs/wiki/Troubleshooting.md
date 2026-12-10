@@ -251,6 +251,47 @@ Solutions for common WebView2 UDF issues.
 
 ---
 
+### A frame does not load, and the console names the frame policy
+
+**Symptoms:**
+- An iframe stays empty or keeps its old content; the top-level document is untouched
+- The console shows `A frame was canceled because the frame policy cannot see it: call the
+  policy before the first navigation, or reload the page.`
+- Or the console shows `[WebView2] The frame navigation callback has three parameters and
+  is called without the frame name; a fourth parameter receives the name`
+
+**Cause:**
+- The first line: `_WebView2_SetFrameNavigationPolicy()` got a function after the page
+  had loaded. A frame that existed before the call has no event of its own, and only that
+  event knows the frame and its name. The event of the instance that comes instead knows
+  neither, so it cancels the frame rather than letting it pass a policy unseen. The line
+  comes once per instance.
+- The second line: the callback has three parameters. It still decides, but without the
+  name of the frame.
+
+**Solutions:**
+
+1. **Call the function before the first navigation** - the page creates its frames after it:
+   ```autoit
+   $aWebView = _WebView2_Create($hGUI, 0, 0, 1000, 700)
+   _WebView2_SetFrameNavigationPolicy($aWebView, "_OnFrameNavigation")
+   _WebView2_Navigate($aWebView, $sUrl)
+   ```
+
+2. **Or reload the page** after the call - a reload creates the frames after it.
+
+3. **Take the name as the fourth parameter:**
+   ```autoit
+   Func _OnFrameNavigation($sUri, $bUserInitiated, $bIsRedirected, $sFrameName)
+       Return $sFrameName == "help"
+   EndFunc
+   ```
+
+Under a function policy the first line also comes for every frame on a runtime from before
+`ICoreWebView2Frame2` (1.0.1108.44); use `"deny"`, `"allow"` or an allow-list there.
+
+---
+
 ### Page hangs on alert(), confirm() or prompt()
 
 **Symptoms:**
