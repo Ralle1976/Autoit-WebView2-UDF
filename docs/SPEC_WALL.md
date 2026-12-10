@@ -1,6 +1,6 @@
 # SPEC WALL — Meilensteine „Seiten-Interaktion" (Wave 3) und „Skript-Dialoge" (Wave 4)
 
-**Stand:** 2026-12-08 · **Rahmen:** `RAHMENPLAN.md` · **Prüfungen:** `ACCEPTANCE_TESTS.md`
+**Stand:** 2026-12-10 · **Rahmen:** `RAHMENPLAN.md` · **Prüfungen:** `ACCEPTANCE_TESTS.md`
 
 Die Abschnitte 1 bis 8 sind das Lastenheft des Meilensteins „Seiten-Interaktion" (Wave 3).
 Abschnitt 9 kommt aus Wave 4: Skript-Dialoge, die erste Funktion des dortigen Meilensteins.
@@ -8,6 +8,10 @@ Abschnitt 9 kommt aus Wave 4: Skript-Dialoge, die erste Funktion des dortigen Me
 Dies ist das Lastenheft des Meilensteins. Jede Anforderung trägt eine Kennung (S-…) und
 wird in `ACCEPTANCE_TESTS.md` nachgeprüft. Mit „gemessen" markierte Aussagen beruhen auf
 Messungen an der echten Runtime; die Messwerte stehen in Abschnitt 8.
+
+Die Abschnitte 11 und 12 stammen aus Wave 6 und 7. Abschnitt 13 ist das Urteil der Stufe 2
+über den Entwurf der nächsten Welle: Seine Regeln stehen in `REGELWERK.md`, seine Messwerte
+in `EGM_STUFE2.md`.
 
 ## 1. Nutzerwert
 
@@ -102,11 +106,11 @@ melden dann den Fehler 4.
 | S-X-1 | `_WebView2_ExecuteScript` und `_WebView2_ExecuteScriptAsync` ziehen aus `WebView2_Native.au3` in `WebView2_Execute.au3`. Signatur, Fehlercodes, Rückgaben und das Zeitverhalten bleiben identisch. Sichtbar ändern sich nur drei Dinge: keine Trace-Zeile je Aufruf (S-X-3), ein wahrer Kopf bei `_WebView2_ExecuteScriptAsync` (S-X-4) und Remarks, die die Grenzen nennen. |
 | S-X-2 | Der Include-Graph bleibt azyklisch: Native → Execute, Json, Dom und die übrigen; Dom → Execute, DomScripts; Execute → COM und Callbacks; DomScripts → Json; Json → nichts. |
 | S-X-3 | Pro Aufruf von `_WebView2_ExecuteScript` erscheint keine Trace-Zeile mehr auf der Console. Was bleibt: die Fehler-Traces (Timeout, fehlgeschlagener Code, fehlende Callback-Registrierung) und die Zeile über eine verworfene verspätete Antwort — aber nur, wenn diese allein eintrifft (S-V-5). Die Zeile nennt keinen Inhalt der Antwort: der gehört zur Seite. |
-| S-X-4 | `_WebView2_ExecuteScriptAsync` ruft das übergebene `$fCallback` nicht auf. Das war schon vor diesem Meilenstein so; ab jetzt steht es in der Funktions-Doku. Die Funktion selbst bleibt unverändert. |
+| S-X-4 | `_WebView2_ExecuteScriptAsync` ruft das übergebene `$fCallback` nicht auf. Das war schon vor diesem Meilenstein so; ab jetzt steht es in der Funktions-Doku. Die Funktion selbst bleibt unverändert. **Berichtigt durch Wave 7:** Seit der Script-Warteschlange ruft die Funktion den Rückruf auf (S-SQ-6). |
 | S-X-5 | Jede Rückgabe, die einen Fehler an den Aufrufer weitergibt, erfolgt über `SetError`: ein `Return` ohne `SetError` setzt `@error` und `@extended` in AutoIt auf 0 zurück (gemessen). |
-| S-X-6 | Neue Code-Zeilen kommen nur in Module, die von 500 Zeilen Abstand halten; nähert sich ein Modul der Grenze, wird geteilt (`WebView2_Dom.au3` und `WebView2_DomScripts.au3` statt einer Datei mit 512 Zeilen). `WebView2_Native.au3` und `WebView2_Callbacks.au3` nehmen keinen neuen Code auf. |
+| S-X-6 | Neue Code-Zeilen kommen nur in Module, die von 500 Zeilen Abstand halten; nähert sich ein Modul der Grenze, wird geteilt (`WebView2_Dom.au3` und `WebView2_DomScripts.au3` statt einer Datei mit 512 Zeilen). `WebView2_Native.au3` und `WebView2_Callbacks.au3` nehmen keinen neuen Code auf. **Berichtigt durch Stufe 2:** eine benannte Ausnahme — `_WebView2_Close` meldet den Modulen das Schließen, höchstens zehn Zeilen (S-X-11 im `REGELWERK.md`). |
 | S-X-7 | `_WV2COM_PtrToWStr` in `WebView2_COM.au3` übernimmt Zeichenketten bis 16 777 216 Zeichen statt bis 65 536. Eine geänderte Zeile; ein beschädigter Zeiger meldet weiterhin keine längere Kette. |
-| S-X-8 | Das rohe `_WebView2_ExecuteScript` ist nicht gegen eine verspätete Antwort geschützt (gemessen): Sie kommt als Ergebnis des nächsten Aufrufs zurück, wenn sie eintrifft, während dieser wartet und bevor dessen eigene Antwort da ist. Die Funktions-Doku und `SECURITY.md` sagen das und nennen die Seiten-Interaktion als sicheren Weg. |
+| S-X-8 | Das rohe `_WebView2_ExecuteScript` ist nicht gegen eine verspätete Antwort geschützt (gemessen): Sie kommt als Ergebnis des nächsten Aufrufs zurück, wenn sie eintrifft, während dieser wartet und bevor dessen eigene Antwort da ist. Die Funktions-Doku und `SECURITY.md` sagen das und nennen die Seiten-Interaktion als sicheren Weg. **Berichtigt durch Wave 7:** S-SQ-4 schützt den rohen Aufruf. Ein gemessener Rest bleibt (M9, `EGM_STUFE2.md` 2.1); S-SQ-10 im `REGELWERK.md` schließt ihn. |
 
 ## 6. Sicherheit
 
@@ -375,6 +379,11 @@ eine eigene Anfrage.
 | S-SQ-6 | `_WebView2_ExecuteScriptAsync()` ruft `$fCallback` mit `($sResult, $bSuccess)` auf, auf dem UI-Thread innerhalb des Completion-Handlers; ohne Rückruf wird die Antwort verworfen. Die Antwort kommt, sobald die UDF das nächste Mal Nachrichten pumpt. |
 | S-SQ-7 | Ein `$fCallback`, das weder 0 noch eine Funktion ist, wird mit `@error = 4` abgelehnt, bevor ein WebView2 berührt wird. |
 
+Berichtigt durch Stufe 2 (`REGELWERK.md` 1.2 und 2.2): S-FNAV-2 registriert zusätzlich
+`add_FrameCreated` und je Rahmen `add_NavigationStarting`. S-FNAV-6 gilt nur für Rahmen
+ohne eigenes Ereignis. S-SQ-5 gilt für Anfragen ohne Antwort; nach der Antwort gilt S-SQ-8.
+S-SQ-6: Die Antwort kommt, ohne dass die UDF Nachrichten pumpt (M1).
+
 ### 12.4 Fehlertabelle
 
 | Funktion | `@error` | `@extended` | Bedeutung |
@@ -418,71 +427,43 @@ eine eigene Anfrage.
 Die Messwerte des Laufs (PASS-Zahl, Architekturen) stehen im Handover
 `docs/wave-7-Autoit-WebView2-UDF.md` und in Abschnitt I von `ACCEPTANCE_TESTS.md`.
 
-## 13. Entwurf für die nächste Welle — nicht gebaut
+## 13. Nächste Welle — Urteil und Regelwerk
 
-**Stand:** Entwurf, 2026-12-10 (Blueprint-Stage, kein Produktcode). Diese Kennungen
-werden mit der Umsetzung verbindlich; die Messwerte entstehen dann hier. Grundlage:
-`RAHMENPLAN.md` Abschnitte 8 und 9, `LANDKARTE.md`, SDK 1.0.3650.58 aus dem
-Repository-Lieferstand (`bin/webview2.nupkg`). S-FNAV-2 wird berichtigt: die
-Registrierung betrifft `FrameCreated` und je Rahmen `add_NavigationStarting`
-(S-FNAV-8), nicht mehr das WebView2-weite Ereignis.
+**Stand:** 2026-12-10, Stufe 2, kein Produktcode. Der Entwurf vom selben Tag, der bis dahin
+diesen Abschnitt ausmachte, ist **zurückgewiesen, wie er geschrieben stand**. Das Urteil und
+seine Messwerte stehen in `EGM_STUFE2.md`, die Regeln, die Stufe 3 frei geben, in
+`REGELWERK.md`, die Prüfungen in Abschnitt J von `ACCEPTANCE_TESTS.md`.
 
-### 13.1 Nutzerwert
+Drei Audits haben den Entwurf angegriffen: ein Käufer-Audit aus der Sicht eines kritischen
+Unternehmenskunden, ein Architekten-Audit aus der Sicht eines Chefarchitekten und ein
+Cross-Family-Audit (zweite Modellfamilie, Live-Sonden, AutoIt 3.3.18.0). Jeden Befund habe
+ich am Code nachgelesen und an der Runtime nachgemessen (AutoIt 3.3.16.1, x64 und x86).
 
-Ein Rückruf, der Rahmen unterscheiden muss, sieht den Namen des Rahmens. Die offenen
-Anfragen der Warteschlange sind öffentlich sichtbar, und beantwortete aufgegebene
-Zeilen räumen sich ab, ohne dass ein neuer Aufruf nötig ist. Ein Skript im eigenen
-Nachrichtenkreis empfängt asynchrone Antworten, indem es einmal pumpt — der Nutzer-Fall
-aus Issue #1: Werte, die sich alle rund 100 ms ändern, aus einer Seite, die man nicht
-besitzt.
-
-### 13.2 API-Vertrag
-
-| Kennung | Funktion | Rückgabe bei Erfolg |
-|---|---|---|
-| S-PUMP-1 | `_WebView2_Pump()` | die Zahl der verteilten Nachrichten |
-| S-SQ-8 | `_WebView2_ScriptQueuePending()` | die Zahl der offenen Zeilen |
-
-Der Vertrag der Rahmen-Richtlinie ändert sich:
-
-| Kennung | Änderung |
+| Entwurf (aufgehoben) | Stattdessen |
 |---|---|
-| S-FNAV-7 | Der Rückruf wird mit vier Argumenten gerufen: `$sUri`, `$bUserInitiated`, `$bIsRedirected`, `$sFrameName`. Nur ein explizites `True` lässt die Navigation zu. Der Rückruf des obersten Dokuments bleibt bei drei Argumenten (S-NAV-7 unverändert). |
-| S-FNAV-8 | Die Rahmenliste wächst über `ICoreWebView2_4::add_FrameCreated` (der Rahmen kommt aus `get_Frame`); sie schrumpft, wenn der Rahmen zerstört wird. Je Rahmen registriert `ICoreWebView2Frame2::add_NavigationStarting`; der Name kommt aus `ICoreWebView2Frame::get_Name`. Das WebView2-weite `add_FrameNavigationStarting` wird von dieser Richtlinie nicht mehr registriert — es kann den Rahmen nicht benennen. |
-| S-FNAV-9 | Rahmen, die vor dem ersten Aufruf der Richtlinie bestanden, bleiben ohne sie: das SDK hat keine Rahmen-Enumeration. Die Doku nennt das Muster „Richtlinie vor der ersten Navigation rufen" — wie bei den Skript-Dialogen (S-DLG-3). Für jedes Dokument, das nach dem Aufruf geladen wird, gilt die Richtlinie vollständig, Vorgabe `"deny"` inbegriffen. |
-| S-FNAV-10 | Der Name ist Seiteninhalt: er erreicht nur den Rückruf, nie die Console. Er ist keine Identität — zwei Rahmen dürfen denselben Namen tragen; ein namenloser Rahmen liefert `""`. |
+| S-PUMP-1 bis S-PUMP-4: `_WebView2_Pump()` | **Veto.** Die asynchrone Antwort kommt ohne Aufruf der UDF (M1). Keine der vier Kennungen wird gebaut. |
+| S-FNAV-8: Das Ereignis je Rahmen ersetzt das WebView2-weite | **Zwei Schichten.** Das weite Netz bleibt und deckt Rahmen ohne eigenes Ereignis (M6, Matrix). |
+| S-FNAV-9: Rahmen vor dem Aufruf bleiben ohne Richtlinie | Das weite Netz bricht sie ab; ein Rückruf sieht sie nicht, eine Zeile auf der Console sagt es. |
+| S-SQ-8: `_WebView2_ScriptQueuePending()` zählt offene Zeilen | Zählt Anfragen ohne Antwort, prozessweit über alle Instanzen. |
+| S-PUMP-2, S-SQ-9: Aufräumen beim Pumpen; Freigabe erst nach einer Messung | Lebenszyklus an Aufräumpunkten außerhalb von `Invoke`. Das Schließen ist gemessen (M4, M7, M8): kein Rückruf in `_WebView2_Close`. |
+| S-SQ-SEC-2: Freigabe erst nach der Messung | Ersetzt: Das Handler-Objekt wird nach der Übergabe der Antwort frei, außerhalb von `Invoke`. |
+| S-PUMP-D-1, S-PUMP-D-3, S-PUMP-SEC-1 | Aufgehoben mit dem Pump-Aufruf. Die Selbsttests wachsen um die neuen Regeln (AT-66, AT-69). |
+| S-PUMP-D-2 | Bleibt für die Zählung und den Rahmennamen; die Troubleshooting-Zeile zum Pumpen entfällt. |
 
-### 13.3 Verhalten
+**Was aus dem Entwurf bleibt:** S-FNAV-7 (Rückruf mit vier Argumenten), S-FNAV-10 (der Name
+ist Seiteninhalt), S-FNAV-SEC-4 und S-FNAV-D-4 (27 `PASS`-Zeilen: 17 bisherige, 10 neue) —
+ergänzt um den Rückfall auf drei Argumente —, die öffentliche Zählung und die Pflicht, dass
+jede neue Prüfung vor dem Bau rot ist.
 
-| Kennung | Anforderung |
-|---|---|
-| S-PUMP-2 | Der Aufruf verteilt alle bereitliegenden Nachrichten des Threads einmal — ohne Schlaf, ohne Warteschleife — und räumt danach die beantworteten aufgegebenen Zeilen der Warteschlange ab (heute geschieht das erst beim nächsten neuen Aufruf). |
-| S-PUMP-3 | Asynchrone Rückrufe kommen während des Pumpens an: der Empfang hängt an der Nachrichtenverteilung. Ein Skript im eigenen `GUIGetMsg`- oder `Sleep`-Kreis ruft `_WebView2_Pump()` zyklisch und empfängt so die Antworten von `_WebView2_ExecuteScriptAsync`. |
-| S-PUMP-4 | Der Aufruf ist ohne WebView2 erlaubt: keine Nachricht, Rückgabe 0, kein Fehler. |
-| S-SQ-9 | Die Freigabe einer Zeile ohne Antwort bleibt gesperrt, bis eine Sandbox-Messung (x64 und x86) belegt, wie sich die Runtime nach dem Schließen der Instanz verhält. Belegt die Messung, dass kein Aufruf mehr kommt, gibt das Schließen die Zeilen dieser Instanz frei; sonst bleibt es bei der Zählung und der Grenze in der Doku. Der Messwert wird hier nachgetragen. |
+**Neu gegenüber dem Entwurf** (alles gemessen): S-SQ-10 — ein wartender Aufruf kann die
+Antwort einer anderen Anfrage ausliefern (M9); S-SQ-11 — Warten aus einem Rückruf blockiert
+bis zum Zeitlimit (M3); S-SQ-12 — der Aufwand je Aufruf wächst mit der Zahl der Zeilen (M2);
+S-FNAV-11 (Abfrage der Fähigkeit der Runtime) und S-FNAV-12 (drei Handler-Objekte für den
+Prozess, eine Zeile je Instanz, keine Rahmentabelle); S-SEC-6 (Zeiger aus einer Fensternachricht),
+S-SEC-7 (DLL-Suche), S-SEC-8 (Herkunft einer Nachricht), S-UDF-1 (der geteilte Standard-Ordner).
 
-### 13.4 Fehlertabelle (Entwurf)
+Am Abbau-Pfad gelesen, nicht gemessen: S-X-11 — `_WebView2_Close` meldet den Modulen das
+Schließen; es ist die eine Ausnahme von S-X-6.
 
-| Funktion | `@error` | Bedeutung |
-|---|---|---|
-| `_WebView2_Pump` | — | meldet keinen Fehler |
-| `_WebView2_ScriptQueuePending` | — | meldet keinen Fehler |
-
-Die Fehleingänge der Rahmen-Richtlinie bleiben (1/1, 1/2, 2/1).
-
-### 13.5 Sicherheit (Entwurf)
-
-| Kennung | Invariante |
-|---|---|
-| S-FNAV-SEC-4 | Der Rahmenname ist Seiteninhalt und gilt als unvertraut; die UDF schreibt ihn nicht auf die Console und gibt ihn nur an den vom Aufrufer registrierten Rückruf. |
-| S-PUMP-SEC-1 | Pumpen verteilt Nachrichten; Seiteninhalt bleibt in den Zeilen der Warteschlange, und auf der Console steht er auch danach nicht. |
-| S-SQ-SEC-2 | Ein Zeiger wird nur freigegeben, wenn die Messung den Weg frei gibt (S-SQ-9); ohne Messung bleibt die Zeile. |
-
-### 13.6 Nachweis, Hilfe (Entwurf)
-
-| Kennung | Anforderung |
-|---|---|
-| S-FNAV-D-4 | `Examples/Example_FrameNavigation.au3` zeigt den Namen: ein benannter Rahmen wird über die Rückruf-Entscheidung zugelassen, ein namenloser abgebrochen, zwei Rahmen desselben Namens werden beide durchgereicht. Die Status-Leiste zeigt je Entscheidung Name und Adresse. |
-| S-PUMP-D-1 | `Examples/Example_ScriptQueue.au3` erhält den Pump-Fall: der eigene Nachrichtenkreis des Beispiels ruft `_WebView2_Pump()` und empfängt den asynchronen Rückruf; die offenen Zeilen stehen im Readout. |
-| S-PUMP-D-2 | README: API-Zeilen. Wiki: API-Referenz, „JavaScript Communication" mit dem Issue-#1-Rezept, Troubleshooting („Mein asynchroner Rückruf kommt nie"). `SECURITY.md` nennt den Rahmennamen als Seiteninhalt. Die Oberflächen-Prüfung zählt beide neuen Funktionen. |
-| S-PUMP-D-3 | `tests/au3/FrameNavigationSelfTest.au3` und `tests/au3/ScriptQueueSelfTest.au3` wachsen um die neuen Regeln; die Messung von S-SQ-9 wird vor der Entscheidung über die Freigabe geführt und ihr Wert in 13.3 nachgetragen. |
+Der Pump-Aufruf stand als Meilenstein. Dass er entfällt, ändert den Umfang; `ROADMAP.md`
+folgt. Stufe 3 baut in der Reihenfolge von `EGM_STUFE2.md` Abschnitt 5.

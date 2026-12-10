@@ -17,28 +17,43 @@
 - Keep x86/x64 helper build scripts and callback examples reproducible
 - Fix reported COM/event-loop bugs with minimal reproduction scripts
 
-## Next Wave (Blueprint)
+## Next Wave (Stage 2 Decided, Nothing Built)
 
-Blueprint: `docs/RAHMENPLAN.md` (sections 8–9), `docs/LANDKARTE.md` (domain map),
-`docs/SPEC_WALL.md` § 13 (draft spec), `docs/ACCEPTANCE_TESTS.md` section J (planned
-checks). Three gaps of wave 7 become the next feature set:
+Rules: `docs/REGELWERK.md`; verdict and measurements: `docs/EGM_STUFE2.md`; checks:
+`docs/ACCEPTANCE_TESTS.md` section J. The blueprint of stage 1 was rejected as written: a
+second model family, a hostile buyer's audit and a chief architect's audit attacked it, and
+every finding was re-measured on the runtime (x64 and x86). Four feature sets remain, built
+in this order:
 
-- Frame name: the frame policy moves its event source to `ICoreWebView2_4::add_FrameCreated`
-  plus `ICoreWebView2Frame2::add_NavigationStarting` per frame; the callback receives the
-  frame name as a fourth argument. The SDK has no frame enumeration, so frames older than
-  the first policy call stay outside it — the documented pattern is to call the policy
-  before the first navigation (same as the script dialogs)
-- Script queue made visible: a public `_WebView2_ScriptQueuePending()` counts open rows;
-  `_WebView2_Pump()` frees answered abandoned rows without a new call; freeing
-  never-answering rows on close is decided only after a measured sandbox proof
-- Pump-once: a public `_WebView2_Pump()` dispatches the thread's pending messages once and
-  returns their count, so async callbacks arrive in the caller's own loop (the recipe for
-  issue #1: receive values that change every ~100 ms from a page you do not own)
+- Script queue: a waiting call can return the answer of another request (measured, x64 and
+  x86) — every wait finds its row by request number; answered rows are freed at cleanup
+  points outside the callback of the runtime; a public `_WebView2_ScriptQueuePending()`
+  counts the requests without an answer; a waiting call from inside a callback fails fast
+  instead of blocking until its timeout
+- Frame name: two layers. The WebView2-wide event stays and covers the frames without their
+  own event; every frame created after the policy call gets its own navigation handler, and
+  the callback receives the frame name as a fourth argument (a three-argument callback stays
+  valid)
+- Security: the result of a creation step never comes from a window message (a second
+  process could hand the UDF a pointer — measured); the DLL search drops the system and
+  profile folders; the message callback receives the source of the document
+- Docs that promise the old state: late answer, frame callback, default folder, release
+  checklist (`docs/REGELWERK.md` section 6)
+
+The pump-once call is vetoed: the async callback arrives without any call into the UDF
+(measured), so the premise of that milestone was wrong. This is a scope change against the
+milestone "public pump-once API".
 
 ## Extension Hooks (dock without rework)
 
 - Policies per instance instead of per process (today the last call wins for all instances)
-- A frame-name allow-list, once names exist (the frame table carries names from day one)
+- A frame-name allow-list: the frame policy callback receives the name per navigation; the
+  UDF keeps no frame table
+- A pump call in its own file (unbuilt): the eight wait loops dispatch messages, and none of
+  them checks `WM_QUIT` (read in code, not measured)
+- An origin allow-list for messages (the callback receives the source as its second argument)
+- A default folder per application under `@LocalAppDataDir` (maintainer decision; today
+  every application of a user profile shares one roaming folder)
 - Origin binding as an API (today a documented recipe)
 - Handler release (`remove_*` calls) with a measured benefit
 - Downloads, `PrintToPdf`, cookies and profiles as modules below the umbrella
@@ -52,7 +67,9 @@ checks). Three gaps of wave 7 become the next feature set:
 ## Next Milestone
 
 - Release tag v2.1.0, the PR and the answer to issue #1 after the maintainer's go
-  (see `docs/RELEASE_CHECKLIST.md`)
+  (see `docs/RELEASE_CHECKLIST.md`); before that, stage 3 of the next wave in the order of
+  `docs/EGM_STUFE2.md` section 5. Issue #1 needs only the reply: recipe and demo are
+  verified (`_WebView2_InjectValuePoller()`), without a pump call
 
 ## Maintenance & Quality
 
