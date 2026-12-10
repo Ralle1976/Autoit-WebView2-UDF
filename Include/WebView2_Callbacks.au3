@@ -76,7 +76,7 @@ Global Const $WM_WV2_SCRIPT_COMPLETED = 0x8000 + 104   ; the helper reports a sc
 ; Name ..........: _WV2CB_LoadHelperDll
 ; Description ...: Find and load WebView2Helper.dll
 ; Syntax ........: _WV2CB_LoadHelperDll([$sPath = ""])
-; Parameters ....: $sPath - [optional] Custom path to WebView2Helper.dll
+; Parameters ....: $sPath - [optional] Path to WebView2Helper.dll; a relative path counts from @ScriptDir
 ; Return values .: Success - Handle to loaded DLL
 ;                  Failure - 0 and sets @error
 ; Author ........: Ralle1976
@@ -90,9 +90,12 @@ Func _WV2CB_LoadHelperDll($sPath = "")
     ; Detect AutoIt architecture (x86 or x64)
     Local $sArch = @AutoItX64 ? "_x64" : "_x86"
 
+    ; A path of the script counts from the folder of the script, never from the working directory.
+    ; The system folder and the profile are not searched: any program can put a DLL there
+    If $sPath <> "" And StringMid($sPath, 2, 1) <> ":" And StringLeft($sPath, 2) <> "\\" Then $sPath = @ScriptDir & "\" & $sPath
     ; Search paths for WebView2Helper.dll - try architecture-specific first
     ; Supports: ScriptDir, bin/, ../bin/, ../../bin/, ../../../bin/ (for Extensions), Include/, ../Include/
-    Local $aPaths[18] = [ _
+    Local $aPaths[15] = [ _
         $sPath, _
         @ScriptDir & "\WebView2Helper" & $sArch & ".dll", _
         @ScriptDir & "\WebView2Helper.dll", _
@@ -107,10 +110,7 @@ Func _WV2CB_LoadHelperDll($sPath = "")
         @ScriptDir & "\Include\WebView2Helper" & $sArch & ".dll", _
         @ScriptDir & "\Include\WebView2Helper.dll", _
         @ScriptDir & "\..\Include\WebView2Helper" & $sArch & ".dll", _
-        @ScriptDir & "\..\Include\WebView2Helper.dll", _
-        @SystemDir & "\WebView2Helper.dll", _
-        @LocalAppDataDir & "\WebView2UDF\WebView2Helper" & $sArch & ".dll", _
-        @LocalAppDataDir & "\WebView2UDF\WebView2Helper.dll" _
+        @ScriptDir & "\..\Include\WebView2Helper.dll" _
     ]
 
     ; Try each path. The handle is kept only when DllOpen succeeded: DllOpen answers
@@ -118,6 +118,7 @@ Func _WV2CB_LoadHelperDll($sPath = "")
     Local $iTooOld = 0
     For $i = 0 To UBound($aPaths) - 1
         If $aPaths[$i] = "" Then ContinueLoop
+        If $i = 0 Then ConsoleWrite("[WebView2] Warning: " & $aPaths[0] & " is not there (a relative path counts from the folder of the script)" & @CRLF)
         If FileExists($aPaths[$i]) Then
             Local $hDll = DllOpen($aPaths[$i])
             If $hDll > 0 Then
@@ -141,7 +142,8 @@ Func _WV2CB_LoadHelperDll($sPath = "")
     Next
 
     ConsoleWrite("[WebView2] Warning: WebView2Helper.dll not found for " & (@AutoItX64 ? "x64" : "x86") & " architecture!" & _
-            ($iTooOld > 0 ? " The one that is there is older than this UDF." : "") & @CRLF)
+            ($iTooOld > 0 ? " The one that is there is older than this UDF." : "") & _
+            " Looked in the folder of the script and in bin and Include there and above it." & @CRLF)
     Return SetError(1, 0, 0)
 EndFunc
 

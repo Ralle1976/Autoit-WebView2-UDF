@@ -90,7 +90,7 @@ Global Const $WV2_CREATE_TIMEOUT = 60000
 ; Name ..........: _WebView2_GetLoaderDll
 ; Description ...: Find and load WebView2Loader.dll (automatically selects x86 or x64 based on AutoIt architecture)
 ; Syntax ........: _WebView2_GetLoaderDll([$sPath = ""])
-; Parameters ....: $sPath - [optional] Custom path to WebView2Loader.dll
+; Parameters ....: $sPath - [optional] Path to WebView2Loader.dll; a relative path counts from @ScriptDir
 ; Return values .: Success - Handle to loaded DLL
 ;                  Failure - 0 and sets @error:
 ;                            1 - DLL not found
@@ -105,9 +105,12 @@ Func _WebView2_GetLoaderDll($sPath = "")
     Local $sArch = @AutoItX64 ? "_x64" : "_x86"
     Local $sArchAlt = @AutoItX64 ? "_x64" : ""  ; Alternative naming
 
+    ; A path of the script counts from the folder of the script, never from the working directory.
+    ; The system folder and the profile are not searched: any program can put a DLL there
+    If $sPath <> "" And StringMid($sPath, 2, 1) <> ":" And StringLeft($sPath, 2) <> "\\" Then $sPath = @ScriptDir & "\" & $sPath
     ; Search paths for WebView2Loader.dll - try architecture-specific first
     ; Supports: ScriptDir, bin/, ../bin/, ../../bin/, ../../../bin/ (for Extensions), Include/, ../Include/
-    Local $aPaths[20] = [ _
+    Local $aPaths[16] = [ _
         $sPath, _
         @ScriptDir & "\WebView2Loader" & $sArch & ".dll", _
         @ScriptDir & "\WebView2Loader" & $sArchAlt & ".dll", _
@@ -123,16 +126,13 @@ Func _WebView2_GetLoaderDll($sPath = "")
         @ScriptDir & "\Include\WebView2Loader" & $sArch & ".dll", _
         @ScriptDir & "\Include\WebView2Loader.dll", _
         @ScriptDir & "\..\Include\WebView2Loader" & $sArch & ".dll", _
-        @ScriptDir & "\..\Include\WebView2Loader.dll", _
-        @SystemDir & "\WebView2Loader.dll", _
-        @WindowsDir & "\System32\WebView2Loader.dll", _
-        @WindowsDir & "\SysWOW64\WebView2Loader.dll", _
-        @LocalAppDataDir & "\Microsoft\WebView2\Loader\WebView2Loader.dll" _
+        @ScriptDir & "\..\Include\WebView2Loader.dll" _
     ]
 
     ; Try each path
     For $i = 0 To UBound($aPaths) - 1
         If $aPaths[$i] = "" Then ContinueLoop
+        If $i = 0 Then ConsoleWrite("[WebView2] Warning: " & $aPaths[0] & " is not there (a relative path counts from the folder of the script)" & @CRLF)
         If FileExists($aPaths[$i]) Then
             $__g_hWV2_LoaderDll = DllOpen($aPaths[$i])
             If $__g_hWV2_LoaderDll <> -1 Then
@@ -143,7 +143,8 @@ Func _WebView2_GetLoaderDll($sPath = "")
         EndIf
     Next
 
-    ConsoleWrite("[WebView2] ERROR: WebView2Loader.dll not found for " & (@AutoItX64 ? "x64" : "x86") & " architecture!" & @CRLF)
+    ConsoleWrite("[WebView2] ERROR: WebView2Loader.dll not found for " & (@AutoItX64 ? "x64" : "x86") & " architecture!" & _
+            " Looked in the folder of the script and in bin and Include there and above it." & @CRLF)
     Return SetError(1, 0, 0)
 EndFunc
 
