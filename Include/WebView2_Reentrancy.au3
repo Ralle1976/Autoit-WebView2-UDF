@@ -10,8 +10,8 @@
 ;
 ; A waiting script call pumps messages until its answer arrives, and the answer can
 ; only arrive after the callback that made the call has returned. From inside a
-; callback of the UDF such a call therefore ran into its timeout: 1000 to 1010 ms
-; for a limit of 1000 ms, measured in every callback of the UDF.
+; callback of the UDF such a call therefore ran into its timeout: 1002 to 1007 ms
+; for a limit of 1000 ms, measured in the script callback and in the message callback.
 ;
 ; Every handler of the UDF that calls user code goes through _WV2RE_Call. It raises a
 ; counter for the time of the call and hands on what Call() answers: the return value,
