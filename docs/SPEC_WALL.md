@@ -11,7 +11,8 @@ Messungen an der echten Runtime; die Messwerte stehen in Abschnitt 8.
 
 Die Abschnitte 11 und 12 stammen aus Wave 6 und 7. Abschnitt 13 ist das Urteil der Stufe 2
 über den Entwurf der nächsten Welle: Seine Regeln stehen in `REGELWERK.md`, seine Messwerte
-in `EGM_STUFE2.md`.
+in `EGM_STUFE2.md`. Stufe 3 hat diese Regeln umgesetzt; der Beleg steht in
+`docs/wave-8-Autoit-WebView2-UDF.md`.
 
 ## 1. Nutzerwert
 
@@ -429,10 +430,11 @@ Die Messwerte des Laufs (PASS-Zahl, Architekturen) stehen im Handover
 
 ## 13. Nächste Welle — Urteil und Regelwerk
 
-**Stand:** 2026-12-10, Stufe 2, kein Produktcode. Der Entwurf vom selben Tag, der bis dahin
-diesen Abschnitt ausmachte, ist **zurückgewiesen, wie er geschrieben stand**. Das Urteil und
-seine Messwerte stehen in `EGM_STUFE2.md`, die Regeln, die Stufe 3 frei geben, in
-`REGELWERK.md`, die Prüfungen in Abschnitt J von `ACCEPTANCE_TESTS.md`.
+**Stand der Entscheidung:** 2026-12-10, Stufe 2, damals kein Produktcode. Der Entwurf vom
+selben Tag, der bis dahin diesen Abschnitt ausmachte, ist **zurückgewiesen, wie er
+geschrieben stand**. Das Urteil und seine Messwerte stehen in `EGM_STUFE2.md`, die Regeln,
+die Stufe 3 frei gab, in `REGELWERK.md`, die Prüfungen in Abschnitt J von
+`ACCEPTANCE_TESTS.md`.
 
 Drei Audits haben den Entwurf angegriffen: ein Käufer-Audit aus der Sicht eines kritischen
 Unternehmenskunden, ein Architekten-Audit aus der Sicht eines Chefarchitekten und ein
@@ -467,3 +469,7 @@ Schließen; es ist die eine Ausnahme von S-X-6.
 
 Der Pump-Aufruf stand als Meilenstein. Dass er entfällt, ändert den Umfang; `ROADMAP.md`
 folgt. Stufe 3 baut in der Reihenfolge von `EGM_STUFE2.md` Abschnitt 5.
+
+**Umgesetzt:** 2026-12-10, die acht Schnitte von Stufe 3 in dieser Reihenfolge. Der Beleg mit
+den Abweichungen vom Regelwerk und den Restlücken steht in
+`docs/wave-8-Autoit-WebView2-UDF.md`.

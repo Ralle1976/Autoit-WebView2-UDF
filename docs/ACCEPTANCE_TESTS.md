@@ -1,6 +1,6 @@
 # Acceptance-Tests — Autoit-WebView2-UDF
 
-**Stand:** 2026-12-10 · **Meilensteine:** Seiten-Interaktion (Wave 3) bis Rahmen-Richtlinie und Script-Warteschlange (Wave 7) · **Spezifikation:** `SPEC_WALL.md`, für Abschnitt J `REGELWERK.md`
+**Stand:** 2026-12-10 · **Meilensteine:** Seiten-Interaktion (Wave 3) bis Stufe 3 der Regeln (Wave 8) · **Spezifikation:** `SPEC_WALL.md`, für Abschnitt J `REGELWERK.md`
 
 Jede Prüfung ist beobachtbar und ohne Zugriff auf interne Zustände wiederholbar.
 Platzhalter in spitzen Klammern sind Pfade zu einer lokalen AutoIt-Installation; sie
@@ -121,13 +121,17 @@ die Demo-Seite ist `PageInteraction_Page.au3`.
 | AT-64 | Gates | `run_checks.py --au3check --autoit3` und `node tests/run-tests.js` grün; die Oberflächen-Prüfung zählt die neue Funktion: 19 UDF-Dateien, 51 Funktionen ↔ 55 README-Zeilen ↔ 51 Wiki-Abschnitte; 14 Selbsttests mit 761 Prüfungen je Architektur | — |
 | AT-65 | `framenavigation-proof.png` und `scriptqueue-proof.png` | ein frischer, kontextloser Betrachter vergibt `PASS` gegen `DESIGN.md`, kein `REJECT: AI-SLOP`; die Pixel tragen die Tokens der `DESIGN.md` und die Seite zeigt die gemessenen Werte | — |
 
-## J — Nächste Welle (Regeln beschlossen, nichts gebaut)
+## J — Stufe 3 der Regeln (umgesetzt, nicht gemergt)
 
-Diese Prüfungen werden mit der Umsetzung verbindlich und müssen vor dem Bau rot sein
-(Rot-Beleg-Pflicht, AT-72). Spez: `REGELWERK.md`; die heutigen Messwerte: `EGM_STUFE2.md`.
-Wo ein erwarteter Wert einen heute gemessenen hat, steht er dabei. Live-Prüfungen laufen auf
+Diese Prüfungen wurden mit der Umsetzung verbindlich und mussten vor dem Bau rot sein
+(Rot-Beleg-Pflicht, AT-72). Spez: `REGELWERK.md`; die Messwerte vor dem Bau: `EGM_STUFE2.md`.
+Wo ein erwarteter Wert einen gemessenen hat, steht er dabei. Live-Prüfungen laufen auf
 x64 und x86; die Sonden des Cross-Family-Audits (M1 bis M7, AutoIt 3.3.18.0) sind unter
 AutoIt 3.3.16.1 auf beiden Architekturen wiederholt.
+
+**Umgesetzt:** 2026-12-10. Die Tabelle nennt die Erwartungen, wie sie vor dem Bau
+beschlossen wurden. Die Ergebnisse stehen in `docs/RELEASE_CHECKLIST.md`, der Beleg mit
+den Abweichungen vom Regelwerk und den Restlücken in `docs/wave-8-Autoit-WebView2-UDF.md`.
 
 | ID | Prüfung | Erwartet | Spez |
 |---|---|---|---|
@@ -154,6 +158,9 @@ Instanz-Arguments in `docs/wave-4-Autoit-WebView2-UDF.md`; die der neuen Fenster
 `docs/wave-5-Autoit-WebView2-UDF.md`; die der
 NavigationStarting-Richtlinie in `docs/wave-6-Autoit-WebView2-UDF.md`; die der
 Frame-Richtlinie und der Script-Warteschlange in
-`docs/wave-7-Autoit-WebView2-UDF.md`. Die Messwerte des Urteils über die nächste Welle
+`docs/wave-7-Autoit-WebView2-UDF.md`; die der Stufe 3 der Regeln (Warteschlange nach
+Nummer, die zwei Schichten des Rahmen-Ereignisses, die Verweigerung aus einem Rückruf,
+die gefälschte Erzeugungsmeldung, die DLL-Suche und die Herkunft der Nachricht) in
+`docs/wave-8-Autoit-WebView2-UDF.md`. Die Messwerte des Urteils über die nächste Welle
 stehen in `EGM_STUFE2.md`. Die Prüfungen aus Abschnitt J, die bisher gelaufen sind
-(AT-66 bis AT-71), stehen in `docs/RELEASE_CHECKLIST.md`.
+(AT-66 bis AT-78), stehen in `docs/RELEASE_CHECKLIST.md`.
