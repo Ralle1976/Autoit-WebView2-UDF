@@ -14,7 +14,7 @@ JavaScript and AutoIt communicate over two channels:
    `window.chrome.webview.postMessage(...)`; AutoIt receives them through
    `_WebView2_SetMessageCallback()` (push) or `_WebView2_PollWebMessage()`
    (pull). Both are AutoIt-native — no helper DLL required. A callback gets the
-   message and the source of the document that sent it.
+   message and the source of the top-level document that raised the event.
 
 ```
 ┌─────────────────┐                    ┌─────────────────┐

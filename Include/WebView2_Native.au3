@@ -1050,8 +1050,8 @@ EndFunc   ; ==> _WebView2_Close
 ; Parameters ....: $pWebView2 - Pointer to ICoreWebView2 or array from _WebView2_Create
 ;                  $vCallback - Func($sMessage, $sSource), as a function name or a reference.
 ;                               The message is the string the page posted, or the JSON form for
-;                               JSON posts; the source is the address of the document that sent
-;                               it. One parameter still runs. False or "" removes the callback.
+;                               JSON posts; the source is the address of the top-level document that
+;                               raised the event. One parameter still runs. False or "" removes the callback.
 ; Return values .: Success - True
 ;                  Failure - False and sets @error:
 ;                            1 - Invalid input (no WebView2, or no defined function)

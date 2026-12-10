@@ -10,7 +10,7 @@
 ;                  in AutoIt - as a pushed callback and as a polled queue. The demo page
 ;                  streams {type:'telemetry', speed, dist} every 100 ms, so the labels in
 ;                  the GUI update live. The callback gets the message and the source of
-;                  the document that sent it.
+;                  the top-level document that raised the event.
 ; Author ........: Ralle1976
 ; ===============================================================================================================================
 

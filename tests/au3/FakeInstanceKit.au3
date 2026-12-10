@@ -38,7 +38,7 @@ Global $g_iFakeIsSuccess = 1     ; what get_IsSuccess answers
 Global $g_iFakeTryString = 0     ; what TryGetWebMessageAsString answers; anything but S_OK stands for a JSON post
 Global $g_sFakePosted = ""       ; the text of a plain post
 Global $g_sFakeJson = ""         ; the text of a JSON post
-Global $g_sFakeSource = ""       ; what get_Source answers: the address of the document that sent
+Global $g_sFakeSource = ""       ; what get_Source answers: the address of the document that raised the event
 Global $g_iFakeSource = 0        ; what get_Source answers; anything but S_OK stands for a runtime that does not tell
 
 ; What the callbacks of the test saw

@@ -11,8 +11,8 @@
 ; ===============================================================================================================================
 ;
 ; The callback of a message gets the text and the source of the message: the address
-; of the document that sent it. A callback with one parameter, from before the source
-; existed, still runs.
+; of the top-level document that raised the event. A callback with one parameter, from
+; before the source existed, still runs.
 ;
 ; The messages come in through Invoke of the handler object the UDF registered on a
 ; fake instance (FakeInstanceKit.au3); its get_Source answers $g_sFakeSource. Which
@@ -46,7 +46,7 @@ Exit _SelfTestDone("web-message-selftest")
 
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _TestSourceIsTheSecondArgument
-; Description ...: A callback with two parameters gets the message and the source of the document that sent it
+; Description ...: A callback with two parameters gets the message and the source of the document that raised the event
 ; ===============================================================================================================================
 Func _TestSourceIsTheSecondArgument()
     _SelfTestSame(_Outcome(_WebView2_SetMessageCallback($g_pFakeA, "_SeesMessageAndSource"), @error, @extended), "True|0/0", _
@@ -61,7 +61,7 @@ Func _TestSourceIsTheSecondArgument()
     _SelfTestCheck($g_iSeenWithSource = 1 And $g_sSeenMessage = "the message", _
             "the callback gets the message as its first argument")
     _SelfTestSame($g_sSeenSource, "https://example.org/the-source.html", _
-            "and the address of the document that sent it as its second argument")
+            "and the address of the document that raised the event as its second argument")
 
     _ResetSeenSource()
     $g_sFakePosted = "from the second page"

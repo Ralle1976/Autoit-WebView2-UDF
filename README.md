@@ -538,7 +538,7 @@ Local $sMessage = _WebView2_PollWebMessage($aWebView)
 If Not @error Then ConsoleWrite("Got: " & $sMessage & @CRLF)
 ```
 
-The callback gets the message and the source of the document that sent it,
+The callback gets the message and the source of the document that raised the event,
 `Func _OnWebMessage($sMessage, $sSource)`. The source is the address of the top-level
 document: a page set with `_WebView2_NavigateToString()` reports `about:blank`, so a
 callback that acts on a message compares the source with the address it expects. A
