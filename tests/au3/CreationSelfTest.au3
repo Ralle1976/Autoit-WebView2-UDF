@@ -1,37 +1,50 @@
 #include "..\..\Include\WebView2_Native.au3"
+#include "FakeComKit.au3"
 #include "SelfTestKit.au3"
 
 ; #INDEX# =======================================================================================================================
 ; Title .........: CreationSelfTest
-; Description ...: Self-test of what guards a creation and reads the helper DLL (Include/WebView2_Callbacks.au3) that needs no browser
+; Description ...: Self-test of what guards a creation and reads the helper DLL (Include/WebView2_Notify.au3) that needs no browser
 ; AutoIt Version : 3.3.16.1+
 ; Language ......: English
 ; Author(s) .....: Ralle1976
 ; ===============================================================================================================================
 ;
 ; What can be measured without WebView2: the guard against a second creation, a
-; user data folder that is a file or lies below one, the signed form of an HRESULT
-; the helper posts, the end of a wait that nobody answers or the runtime refuses,
-; which helper DLL the UDF loads, that the handler of the DLL itself reports a
-; refusal on the window the UDF reads, also when that message was delivered before
-; the wait, and that what is kept for a controller is put away before the runtime is
-; asked for one. That the runtime really refuses a creation is covered live by
-; Examples/Example_LiveSmoke.au3: for a parent window that is no window it refuses
-; the controller, and _WebView2_Create answers error 4 with the HRESULT.
+; user data folder that is a file or lies below one, the end of a wait that nobody
+; answers or the runtime refuses, that a window message with a pointer and a result
+; code is no answer - posted to the thread or to the window of the UDF - which
+; helper DLL the UDF loads, that one without the export the waits need is not
+; used, that the wait reads the result of a creation from the handler of the
+; helper DLL itself, whatever a message says, also when that message was
+; delivered before the wait, that an answer of another handler is not taken for
+; the one in use, also when both arrive before the wait looks, and that what is
+; kept for a controller is put away before the runtime is asked for one. That the runtime really refuses a creation is
+; covered live by Examples/Example_LiveSmoke.au3: for a parent window that is no
+; window it refuses the controller, and _WebView2_Create answers error 4 with the
+; HRESULT. That a second process cannot change a creation is covered live by
+; Examples/Example_CreationMessage.au3.
 ;
 ; Usage (exit code 0 when every check passes):
 ;     AutoIt3.exe /ErrorStdOut tests/au3/CreationSelfTest.au3
 ;     python scripts/run_checks.py --autoit3 <AutoIt3.exe>
 ; ===============================================================================================================================
 
+; The fakes of _FakeController: callbacks and objects, kept for the run
+Global $g_hFakeRef = 0
+Global $g_hFakeCore = 0
+Global $g_apFakeCore[2] = [0, 0]
+Global $g_apFakeCtrl[2] = [0, 0]
+
 _TestCreateGuard()
-_TestMessageResult()
 _TestWaitRefused()
 _TestWaitTimeout()
 _TestWaitPostedMessage()
 _TestHelperSwitch()
 _TestHelperWrongFile()
+_TestHelperTooOld()
 _TestHelperProtocol()
+_TestStaleAnswer()
 _TestControllerFence()
 _TestUserDataFolder()
 Exit _SelfTestDone("creation-selftest")
@@ -49,20 +62,10 @@ Func _TestCreateGuard()
 EndFunc   ; ==> _TestCreateGuard
 
 ; #FUNCTION# ====================================================================================================================
-; Name ..........: _TestMessageResult
-; Description ...: The helper posts an HRESULT as an unsigned value; _WebView2_Create reports it signed
-; ===============================================================================================================================
-Func _TestMessageResult()
-    Local $tMSG = DllStructCreate("hwnd hWnd;uint message;wparam wParam;lparam lParam;dword time;int pt[2]")
-    DllStructSetData($tMSG, "wParam", 2147500037)
-    _SelfTestSame(_WV2CB_MessageResult($tMSG), -2147467259, "an unsigned E_FAIL comes back signed")
-    DllStructSetData($tMSG, "wParam", 0)
-    _SelfTestSame(_WV2CB_MessageResult($tMSG), 0, "S_OK stays S_OK")
-EndFunc   ; ==> _TestMessageResult
-
-; #FUNCTION# ====================================================================================================================
 ; Name ..........: _TestWaitRefused
 ; Description ...: A creation the runtime refused ends the wait at once; one that succeeded is handed out
+; Remarks .......: The handlers of AutoIt keep the answer in the globals: that is
+;                  the path of a script without the helper DLL.
 ; ===============================================================================================================================
 Func _TestWaitRefused()
     _WV2CB_ResetCreationState()
@@ -95,21 +98,47 @@ EndFunc   ; ==> _TestWaitTimeout
 
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _TestWaitPostedMessage
-; Description ...: A message the helper would post on the thread of the script is read, HRESULT and pointer
+; Description ...: A message with a pointer and a result code is no answer, posted to the thread or to the window of the UDF
+; Remarks .......: Without the helper DLL the handlers of AutoIt keep the answer in
+;                  the globals; the wait has to look there only.
 ; ===============================================================================================================================
 Func _TestWaitPostedMessage()
     _WV2CB_ResetCreationState()
     Local $aThread = DllCall("kernel32.dll", "dword", "GetCurrentThreadId")
 
+    ; A thread message is what a wait finds in the queue of the thread
     DllCall("user32.dll", "bool", "PostThreadMessageW", "dword", $aThread[0], "uint", $WM_WV2_ENVIRONMENT_CREATED, _
-            "wparam", 2147500037, "lparam", 0)
-    _SelfTestSame(_Outcome(_WV2CB_WaitForEnvironment(2000), @error, @extended), "0|2/-2147467259", _
-            "a refusal that was posted is read as the signed HRESULT")
+            "wparam", 2147500037, "lparam", 4660)
+    _SelfTestSame(_Outcome(_WV2CB_WaitForEnvironment(150), @error, @extended), "0|1/0", _
+            "a refusal that was posted to the thread is not an answer")
+    _SelfTestCheck(Not $__g_bWV2_EnvironmentReady And $__g_iWV2_EnvironmentResult = 0 And $__g_pWV2_PendingEnvironment = 0, _
+            "and nothing of it is kept for the environment")
 
     DllCall("user32.dll", "bool", "PostThreadMessageW", "dword", $aThread[0], "uint", $WM_WV2_CONTROLLER_CREATED, _
             "wparam", 0, "lparam", 4660)
-    _SelfTestSame(_Outcome(_WV2CB_WaitForController(2000), @error, @extended), "4660|0/0", _
-            "a controller that was posted is handed out")
+    _SelfTestSame(_Outcome(_WV2CB_WaitForController(150), @error, @extended), "0|1/0", _
+            "a controller pointer that was posted to the thread is not handed out")
+    _SelfTestCheck(Not $__g_bWV2_ControllerReady And $__g_iWV2_ControllerResult = 0 And $__g_pWV2_PendingController = 0, _
+            "and nothing of it is kept for the controller")
+
+    ; A window message is what the procedure of the UDF receives
+    Local $hNotify = _WV2CB_NotifyWindow()
+    _SelfTestCheck($hNotify <> 0, "the window of the UDF is there")
+    If $hNotify = 0 Then Return
+
+    DllCall("user32.dll", "bool", "PostMessageW", "hwnd", $hNotify, "uint", $WM_WV2_ENVIRONMENT_CREATED, _
+            "wparam", 0, "lparam", 4660)
+    _SelfTestSame(_Outcome(_WV2CB_WaitForEnvironment(150), @error, @extended), "0|1/0", _
+            "an environment pointer that was posted to the window is not handed out")
+    _SelfTestCheck(Not $__g_bWV2_EnvironmentReady And $__g_pWV2_PendingEnvironment = 0, _
+            "and nothing of it is kept for the environment")
+
+    DllCall("user32.dll", "bool", "PostMessageW", "hwnd", $hNotify, "uint", $WM_WV2_CONTROLLER_CREATED, _
+            "wparam", 2147500037, "lparam", 0)
+    _SelfTestSame(_Outcome(_WV2CB_WaitForController(150), @error, @extended), "0|1/0", _
+            "a refusal that was posted to the window is not an answer")
+    _SelfTestCheck(Not $__g_bWV2_ControllerReady And $__g_iWV2_ControllerResult = 0, _
+            "and nothing of it is kept for the controller")
     _WV2CB_ResetCreationState()
 EndFunc   ; ==> _TestWaitPostedMessage
 
@@ -145,16 +174,30 @@ Func _TestHelperWrongFile()
 EndFunc   ; ==> _TestHelperWrongFile
 
 ; #FUNCTION# ====================================================================================================================
+; Name ..........: _TestHelperTooOld
+; Description ...: A DLL without WV2Helper_GetHandlerResult is not used; the next place is tried
+; Remarks .......: user32.dll is a DLL without that export. It is tried first, the
+;                  way a script names a helper in $sPath. Last test: it puts the
+;                  helper away again.
+; ===============================================================================================================================
+Func _TestHelperTooOld()
+    Local $hHelper = _WV2CB_LoadHelperDll(@SystemDir & "\user32.dll")
+    Local $iError = @error
+    _SelfTestCheck($hHelper > 0 And $iError = 0, "after a DLL without the export, the helper DLL is loaded")
+    _SelfTestCheck(StringLower($__g_sWV2_HelperPath) <> StringLower(@SystemDir & "\user32.dll"), _
+            "and the DLL without the export is not the one in use")
+    _WV2CB_Cleanup()
+EndFunc   ; ==> _TestHelperTooOld
+
+; #FUNCTION# ====================================================================================================================
 ; Name ..........: _TestHelperProtocol
-; Description ...: The handler of the helper DLL itself reports a refusal on the window the UDF reads
+; Description ...: The wait reads the result of a creation from the handler of the helper DLL, not from a message
 ; Remarks .......: The call the runtime makes into the handler is made by hand:
 ;                  Invoke with the HRESULT and no object. This is the agreement
 ;                  between src/WebView2Helper.c and the UDF, so it needs the DLL of
-;                  this architecture from bin/. A success is not at stake here: the
-;                  wait reads the pointer the helper keeps as well, a refusal comes
-;                  by message only. The helper is not initialized first, the way
-;                  _WebView2_Create does it: the handler has to stand that; its
-;                  lock is there from the start of the DLL.
+;                  this architecture from bin/. The helper is not initialized first,
+;                  the way _WebView2_Create does it: the handler has to stand that;
+;                  its lock is there from the start of the DLL.
 ; ===============================================================================================================================
 Func _TestHelperProtocol()
     _WV2CB_ResetCreationState()
@@ -168,43 +211,144 @@ Func _TestHelperProtocol()
     Local $pHandler = _WV2CB_CreateControllerHandler($hWnd)
     _SelfTestCheck($pHandler <> 0 And $pHandler <> $pAutoIt, "the UDF hands out the handler of the helper DLL")
     If $pHandler = 0 Or $pHandler = $pAutoIt Then Return GUIDelete($hWnd)
+    _SelfTestCheck($__g_pWV2_ControllerHandler = $pHandler, "and keeps that handler for the wait")
     _SelfTestCheck(_WV2CB_NotifyWindow() <> 0 And _WV2CB_NotifyWindow() <> $hWnd, _
             "the handler reports on a window of the UDF, not on the window of the script")
 
+    ; The runtime did not call this handler, so there is nothing to read
+    Local $iResult = 1, $pObject = 1, $pWebView = 1
+    _SelfTestCheck(Not _WV2CB_HandlerAnswer($pHandler, $iResult, $pObject, $pWebView) And $iResult = 0 And $pObject = 0 And $pWebView = 0, _
+            "the helper answers nothing for a handler the runtime did not call")
+    _SelfTestCheck(Not _WV2CB_HandlerAnswer(0, $iResult, $pObject, $pWebView), "nor for no handler")
+    _SelfTestCheck(Not _WV2CB_HandlerAnswer(Ptr(0x1234), $iResult, $pObject, $pWebView), "nor for a pointer that leads nowhere")
+    ; Memory that is readable and says at the place of the answer that there is one
+    Local $tNoHandler = DllStructCreate("int[16]")
+    For $i = 1 To 16
+        DllStructSetData($tNoHandler, 1, 1, $i)
+    Next
+    _SelfTestCheck(Not _WV2CB_HandlerAnswer(DllStructGetPtr($tNoHandler), $iResult, $pObject, $pWebView), _
+            "nor for memory that is no handler, whatever it says at the place of the answer")
+
+    ; Nobody has answered this handler: a message with a pointer and a result code
+    ; changes nothing about that, with the helper DLL loaded
+    DllCall("user32.dll", "bool", "PostMessageW", "hwnd", _WV2CB_NotifyWindow(), "uint", $WM_WV2_CONTROLLER_CREATED, _
+            "wparam", 0, "lparam", 4660)
+    _DeliverMessages()
+    _SelfTestSame(_Outcome(_WV2CB_WaitForController(150), @error, @extended), "0|1/0", _
+            "a message with a pointer and a result code is no answer from a handler of the helper")
+    _SelfTestCheck($__g_pWV2_PendingController = 0 And Not $__g_bWV2_ControllerReady, _
+            "and nothing of it is kept for the controller")
+
     ; Invoke is the fourth slot of a handler: QueryInterface, AddRef, Release, Invoke
-    Local $pInvoke = DllStructGetData(DllStructCreate("ptr[4]", DllStructGetData(DllStructCreate("ptr", $pHandler), 1)), 1, 4)
+    Local $pInvoke = _HandlerInvoke($pHandler)
     DllCallAddress("long", $pInvoke, "ptr", $pHandler, "long", -2146959355, "ptr", 0)
+    _SelfTestCheck(_WV2CB_HandlerAnswer($pHandler, $iResult, $pObject, $pWebView) And $iResult = -2146959355 _
+            And $pObject = 0 And $pWebView = 0, "the helper answers the refusal it keeps for that handler, signed, with no object")
     _SelfTestSame(_Outcome(_WV2CB_WaitForController(1000), @error, @extended), "0|2/-2146959355", _
-            "a refusal the helper posts ends the wait with the HRESULT, not with a timeout")
+            "a refusal the helper keeps ends the wait with the HRESULT, not with a timeout")
 
     ; A message is delivered to its window before the wait pumps, here or by AutoIt
-    ; between two statements: what it says has to be kept for the wait, or a
-    ; refused creation ends as a timeout
-    _WV2CB_ResetCreationState()
+    ; between two statements: it writes nothing into the UDF, the answer is with the
+    ; helper. What _WebView2_Create does between the handler and the wait is the fence
+    _WV2CB_FenceControllerState()
     DllCallAddress("long", $pInvoke, "ptr", $pHandler, "long", -2146959355, "ptr", 0)
     _DeliverMessages()
-    _SelfTestCheck($__g_bWV2_ControllerReady, "a refusal of the controller that was delivered is kept for the wait")
+    _SelfTestCheck($__g_pWV2_ControllerHandler = $pHandler And Not $__g_bWV2_ControllerReady And $__g_iWV2_ControllerResult = 0, _
+            "a refusal of the controller that was delivered writes nothing into the UDF, and the handler is still the one in use")
     _SelfTestSame(_Outcome(_WV2CB_WaitForController(300), @error, @extended), "0|2/-2146959355", _
-            "and the wait answers it with the HRESULT, not with a timeout")
+            "and the wait still answers it with the HRESULT, not with a timeout")
 
     Local $pEnvironment = _WV2CB_CreateEnvironmentHandler($hWnd)
-    _WV2CB_ResetCreationState()
-    Local $pEnvInvoke = DllStructGetData(DllStructCreate("ptr[4]", DllStructGetData(DllStructCreate("ptr", $pEnvironment), 1)), 1, 4)
-    DllCallAddress("long", $pEnvInvoke, "ptr", $pEnvironment, "long", -2147467259, "ptr", 0)
+    _WV2CB_FenceControllerState()
+    DllCallAddress("long", _HandlerInvoke($pEnvironment), "ptr", $pEnvironment, "long", -2147467259, "ptr", 0)
     _DeliverMessages()
-    _SelfTestCheck($__g_bWV2_EnvironmentReady, "so is a refusal of the environment")
+    _SelfTestCheck(Not $__g_bWV2_EnvironmentReady And $__g_iWV2_EnvironmentResult = 0, _
+            "the message of the environment writes nothing into the UDF either")
+    _SelfTestSame(_Outcome(_WV2CB_WaitForEnvironment(300), @error, @extended), "0|2/-2147467259", _
+            "and the wait for the environment answers the HRESULT of its handler")
+
+    ; Called with S_OK and no controller: there is none to hand out, and that is no timeout
+    Local $pEmpty = _WV2CB_CreateControllerHandler(0)
+    DllCallAddress("long", _HandlerInvoke($pEmpty), "ptr", $pEmpty, "long", 0, "ptr", 0)
+    _SelfTestSame(_Outcome(_WV2CB_WaitForController(150), @error, @extended), "0|2/0", _
+            "a handler called with S_OK and no controller ends the wait with error 2")
+
+    ; The DLL is loaded and a call for one of its handlers failed: the handlers of
+    ; AutoIt report through the globals, and the wait reads those
+    _WV2CB_ResetCreationState()
+    $__g_bWV2_EnvironmentReady = True
+    $__g_iWV2_EnvironmentResult = -2147467259
+    _SelfTestSame(_Outcome(_WV2CB_WaitForEnvironment(150), @error, @extended), "0|2/-2147467259", _
+            "with the helper DLL loaded, the globals of the AutoIt handlers end the wait for the environment")
+    $__g_bWV2_ControllerReady = True
+    $__g_iWV2_ControllerResult = -2147467259
+    _SelfTestSame(_Outcome(_WV2CB_WaitForController(150), @error, @extended), "0|2/-2147467259", _
+            "and the one for the controller")
+
     _WV2CB_ResetCreationState()
     GUIDelete($hWnd)
 EndFunc   ; ==> _TestHelperProtocol
+
+; #FUNCTION# ====================================================================================================================
+; Name ..........: _TestStaleAnswer
+; Description ...: Two handlers answer before the wait looks, the earlier one last: the wait hands out what its own handler got
+; Remarks .......: Needs the helper DLL of this architecture, like _TestHelperProtocol.
+;                  Two answers that come within one round of the wait reach it
+;                  together, in the order the messages were delivered. The
+;                  controllers are fakes with the three calls the helper makes:
+;                  AddRef, Release and get_CoreWebView2.
+; ===============================================================================================================================
+Func _TestStaleAnswer()
+    _WV2CB_ResetCreationState()
+    Local $hHelper = _WV2CB_LoadHelperDll()
+    _SelfTestCheck($hHelper > 0, "the helper DLL of this architecture is loaded for the late answers")
+    If $hHelper = 0 Then Return
+
+    Local $pEarlier = _WV2CB_CreateControllerHandler(0)
+    Local $pOwn = _WV2CB_CreateControllerHandler(0)
+    _SelfTestCheck($pEarlier <> 0 And $pOwn <> 0 And $pEarlier <> $pOwn, "two creations have a handler each")
+    If $pEarlier = 0 Or $pOwn = 0 Or $pEarlier = $pOwn Then Return _WV2CB_ResetCreationState()
+
+    Local $pCtrlEarlier = _FakeController(0), $pCtrlOwn = _FakeController(1)
+    ; The later creation is answered first, then the earlier one, and only then does the wait look
+    DllCallAddress("long", _HandlerInvoke($pOwn), "ptr", $pOwn, "long", 0, "ptr", $pCtrlOwn)
+    DllCallAddress("long", _HandlerInvoke($pEarlier), "ptr", $pEarlier, "long", 0, "ptr", $pCtrlEarlier)
+    _SelfTestSame(_Outcome(_WV2CB_WaitForController(300), @error, @extended), $pCtrlOwn & "|0/0", _
+            "the wait hands out the controller its own handler was given, not the one of the earlier creation")
+    _SelfTestCheck($__g_pWV2_PendingWebView2 = $g_apFakeCore[1], "and the CoreWebView2 of that controller")
+
+    ; The next creation is refused, and an earlier one succeeds afterwards: a refusal
+    ; is what the runtime said about this one
+    Local $pRefused = _WV2CB_CreateControllerHandler(0)
+    DllCallAddress("long", _HandlerInvoke($pRefused), "ptr", $pRefused, "long", -2147467259, "ptr", 0)
+    DllCallAddress("long", _HandlerInvoke($pEarlier), "ptr", $pEarlier, "long", 0, "ptr", $pCtrlEarlier)
+    _SelfTestSame(_Outcome(_WV2CB_WaitForController(300), @error, @extended), "0|2/-2147467259", _
+            "a refusal of its own handler is not covered by the success of an earlier one")
+
+    ; The same for the environment
+    Local $pEnvEarlier = _WV2CB_CreateEnvironmentHandler(0)
+    Local $pEnvOwn = _WV2CB_CreateEnvironmentHandler(0)
+    DllCallAddress("long", _HandlerInvoke($pEnvOwn), "ptr", $pEnvOwn, "long", 0, "ptr", $pCtrlOwn)
+    DllCallAddress("long", _HandlerInvoke($pEnvEarlier), "ptr", $pEnvEarlier, "long", 0, "ptr", $pCtrlEarlier)
+    _SelfTestSame(_Outcome(_WV2CB_WaitForEnvironment(300), @error, @extended), $pCtrlOwn & "|0/0", _
+            "and the wait for the environment hands out the environment its own handler was given")
+
+    ; Asked afterwards, the earlier handlers answer with what they were given
+    Local $iResult = 0, $pObject = 0, $pWebView = 0
+    _WV2CB_HandlerAnswer($pEarlier, $iResult, $pObject, $pWebView)
+    _SelfTestCheck($pObject = $pCtrlEarlier And $pWebView = $g_apFakeCore[0], "the earlier controller handler keeps the earlier controller and core")
+    _WV2CB_HandlerAnswer($pEnvEarlier, $iResult, $pObject, $pWebView)
+    _SelfTestCheck($pObject = $pCtrlEarlier And $pWebView = 0, "the earlier environment handler keeps the earlier environment")
+
+    _WV2CB_ResetCreationState()
+EndFunc   ; ==> _TestStaleAnswer
 
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _TestControllerFence
 ; Description ...: A late answer of an earlier creation is not the answer of the next one
 ; Remarks .......: Needs the helper DLL of this architecture, like _TestHelperProtocol.
 ;                  Its handler is made to report a refusal, the way the runtime reports
-;                  one for a creation that was given up: that message is delivered
-;                  before the next creation asks the runtime for a controller. A
-;                  success is not at stake here, that comes by message and by the DLL.
+;                  one for a creation that was given up.
 ; ===============================================================================================================================
 Func _TestControllerFence()
     _WV2CB_ResetCreationState()
@@ -218,20 +362,39 @@ Func _TestControllerFence()
     If $pHandler = 0 Or $pHandler = $pAutoIt Then Return
 
     ; Invoke is the fourth slot of a handler: QueryInterface, AddRef, Release, Invoke
-    Local $pInvoke = DllStructGetData(DllStructCreate("ptr[4]", DllStructGetData(DllStructCreate("ptr", $pHandler), 1)), 1, 4)
+    Local $pInvoke = _HandlerInvoke($pHandler)
 
-    ; What the wait for the environment leaves, and a message delivered meanwhile
+    ; What the wait for the environment leaves, and a late answer of the controller
+    ; of that creation, delivered meanwhile: the UDF keeps nothing of it
     $__g_bWV2_EnvironmentReady = True
     DllCallAddress("long", $pInvoke, "ptr", $pHandler, "long", -2146959355, "ptr", 0)
     _DeliverMessages()
-    _SelfTestCheck($__g_bWV2_ControllerReady, "a late answer of an earlier creation is kept meanwhile")
+    _SelfTestCheck(Not $__g_bWV2_ControllerReady And $__g_pWV2_PendingController = 0, _
+            "a late answer of an earlier creation is kept out of the UDF")
 
+    ; The next creation gets a handler of its own before the fence runs, the way
+    ; _WebView2_Create makes it and then puts away what is kept for a controller
+    Local $pNext = _WV2CB_CreateControllerHandler(0)
+    _SelfTestCheck($pNext <> 0 And $pNext <> $pHandler, "the next creation gets a handler of its own")
+    If $pNext = 0 Or $pNext = $pHandler Then Return _WV2CB_ResetCreationState()
     _WV2CB_FenceControllerState()
     _SelfTestCheck(Not $__g_bWV2_ControllerReady And $__g_pWV2_PendingController = 0 And $__g_pWV2_PendingWebView2 = 0 _
             And $__g_iWV2_ControllerResult = 0, "the fence puts away what is kept for a controller")
     _SelfTestCheck($__g_bWV2_EnvironmentReady, "and leaves what is kept for the environment")
+    _SelfTestCheck($__g_pWV2_ControllerHandler = $pNext, "and the handler of the creation that runs")
     _SelfTestSame(_Outcome(_WV2CB_WaitForController(30), @error, @extended), "0|1/0", _
             "so the wait for the next controller does not answer with the old result")
+
+    ; The runtime reports the earlier one given up before the next one waits: that
+    ; answer goes to the handler of the earlier creation, not to the one in use
+    DllCallAddress("long", $pInvoke, "ptr", $pHandler, "long", -2146959355, "ptr", 0)
+    _DeliverMessages()
+    _SelfTestSame(_Outcome(_WV2CB_WaitForController(150), @error, @extended), "0|1/0", _
+            "the late refusal of the earlier handler does not end the wait of the next one")
+
+    DllCallAddress("long", _HandlerInvoke($pNext), "ptr", $pNext, "long", -2147467259, "ptr", 0)
+    _SelfTestSame(_Outcome(_WV2CB_WaitForController(150), @error, @extended), "0|2/-2147467259", _
+            "the wait answers with what the handler of this creation was called with")
 
     Local $sNative = FileRead(@ScriptDir & "\..\..\Include\WebView2_Native.au3")
     Local $iFence = StringInStr($sNative, "_WV2CB_FenceControllerState()")
@@ -265,6 +428,50 @@ Func _TestUserDataFolder()
     _SelfTestCheck(Not $__g_bWV2_Creating, "and the creation is ended")
     DirRemove($sBase, 1)
 EndFunc   ; ==> _TestUserDataFolder
+
+; #FUNCTION# ====================================================================================================================
+; Name ..........: _FakeController
+; Description ...: An object with the three calls the helper makes on a controller, and a CoreWebView2 of its own
+; Syntax ........: _FakeController($iIndex)
+; Parameters ....: $iIndex - 0 or 1: which controller, and which CoreWebView2 it hands out
+; Return values .: Pointer to the object
+; Remarks .......: Slots from 0: AddRef at 1, Release at 2, get_CoreWebView2 at 25.
+;                  A CoreWebView2 needs AddRef only. The callbacks of the fakes are
+;                  registered without ByRef: DllCallbackRegister answers no handle
+;                  for a function with a ByRef parameter.
+; ===============================================================================================================================
+Func _FakeController($iIndex)
+    If $g_hFakeRef = 0 Then
+        $g_hFakeRef = DllCallbackRegister("_FakeRef", "ulong", "ptr")
+        $g_hFakeCore = DllCallbackRegister("_FakeGetCore", "long", "ptr;ptr")
+    EndIf
+
+    Local $aCore[3] = [0, $g_hFakeRef, $g_hFakeRef]
+    $g_apFakeCore[$iIndex] = _FakeComObject($aCore)
+    Local $aController[26] = [0, $g_hFakeRef, $g_hFakeRef]
+    $aController[25] = $g_hFakeCore
+    $g_apFakeCtrl[$iIndex] = _FakeComObject($aController)
+    Return $g_apFakeCtrl[$iIndex]
+EndFunc   ; ==> _FakeController
+
+Func _FakeRef($pSelf)
+    Return 1
+EndFunc   ; ==> _FakeRef
+
+Func _FakeGetCore($pSelf, $pOut)
+    Local $iIndex = ($pSelf = $g_apFakeCtrl[1]) ? 1 : 0
+    DllStructSetData(DllStructCreate("ptr", $pOut), 1, $g_apFakeCore[$iIndex])
+    Return 0
+EndFunc   ; ==> _FakeGetCore
+
+; #FUNCTION# ====================================================================================================================
+; Name ..........: _HandlerInvoke
+; Description ...: Invoke of a completed handler of the helper DLL: the call the runtime makes into it
+; Remarks .......: Invoke is the fourth slot of a handler: QueryInterface, AddRef, Release, Invoke
+; ===============================================================================================================================
+Func _HandlerInvoke($pHandler)
+    Return DllStructGetData(DllStructCreate("ptr[4]", DllStructGetData(DllStructCreate("ptr", $pHandler), 1)), 1, 4)
+EndFunc   ; ==> _HandlerInvoke
 
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _DeliverMessages

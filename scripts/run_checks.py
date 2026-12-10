@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run every check this repository can run without a compiler.
 
-Steps: public hygiene, WebView2 protocol, JavaScript syntax (node --check), the AutoIt
-syntax of every .au3 file (Au3Check) and the AutoIt self-tests (AutoIt3.exe); the last two
+Steps: public hygiene, WebView2 protocol, rules of the UDF, JavaScript syntax (node --check), the
+AutoIt syntax of every .au3 file (Au3Check) and the AutoIt self-tests (AutoIt3.exe); the last two
 only run when the tool is available.
 
 Usage:
@@ -25,7 +25,7 @@ from pathlib import Path
 from check_public_hygiene import list_working_tree_files
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCRIPT_CHECKS = ["check_public_hygiene.py", "check_protocol.py"]
+SCRIPT_CHECKS = ["check_public_hygiene.py", "check_protocol.py", "check_udf_rules.py"]
 SELF_TEST_DIR = REPO_ROOT / "tests" / "au3"
 
 

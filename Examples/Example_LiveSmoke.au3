@@ -82,7 +82,8 @@ _Report("INFO data folder below a file answered after " & Round(TimerDiff($hFold
 ; _WebView2_Create has to answer error 4 with the HRESULT of the runtime, at once,
 ; and the next one has to work. A refusal comes by message only: lost on the way,
 ; it ended with error 4 and 2 after the whole timeout, so the helper reports on
-; the window of WebView2_Notify.au3 now.
+; the window of WebView2_Notify.au3 now. That message only wakes the waiting call;
+; the result code comes from the handler of the helper DLL for that creation.
 Local $hRefused = TimerInit()
 Local $aRefused = _WebView2_Create(_NoWindow(), 0, 0, 100, 100)
 Local $iRefusedError = @error
