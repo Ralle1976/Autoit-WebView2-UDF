@@ -273,6 +273,8 @@ Local $aWebView = _WebView2_Create($hGUI, 0, 0, 800, 600, $sUserDataFolder)
 - `@extended = 2`: the step did not answer within 60 seconds
 - Any other `@extended`: a small number (1, 3, 4, 5) names a step of the UDF that
   failed; anything else is the HRESULT of the runtime
+- `@error = 4` with `@extended = 0x800700AA`: the browser process of the user data
+  folder from an earlier host is still alive and refuses new creations
 
 **Solution:**
 1. A user data folder that is a file or lies below one is refused with `@error = 7`
@@ -286,6 +288,9 @@ Local $aWebView = _WebView2_Create($hGUI, 0, 0, 800, 600, $sUserDataFolder)
    over`, and the script runs without the DLL
 4. `@error = 6`: the script created a second instance from inside a WebView2 callback
    while the first was still being created. Create instances one after the other
+5. `@extended = 0x800700AA`: the runtime can refuse a start for up to a minute after a
+   crash. The call answers at once, so wait and create again ("Error 3 or 4" in
+   [Troubleshooting](Troubleshooting.md))
 
 ---
 

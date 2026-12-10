@@ -272,6 +272,16 @@ All notable changes to the WebView2 UDF are documented here.
   Runtime 158: a frame that posts with its own `window.chrome.webview` does not reach
   the callback; a frame of the page's own origin can post through
   `parent.chrome.webview`, and its message names the page as its source.
+- The documentation names the default user data folder as it is:
+  `@AppDataDir & "\WebView2UDF"`, a folder in the roaming part of the profile that every
+  program of the same user shares (the wiki said `@LocalAppDataDir`). `SECURITY.md` says
+  what the folder shares and names an own folder under `@LocalAppDataDir` for
+  confidential state.
+- The error table of `_WebView2_Create()`, the README and the troubleshooting page name
+  `@error = 4` with `@extended = 0x800700AA`: the browser process of the user data folder
+  from an earlier host is still alive and refuses new creations; after a crash this can
+  last up to a minute (measured on Runtime 158: nine starts were refused, the one at
+  55 s was free). The call answers at once; wait and create again.
 
 ### Fixed
 

@@ -174,3 +174,9 @@ as SQL literals by `SQLiteManager`'s import/dump code.
   both reported it, so the source separates such pages from pages that came from the
   network, not one of them from another. A callback with one parameter still runs and
   gets the message alone.
+* The default user data folder (`@AppDataDir & "\WebView2UDF"`) is shared by every
+  application of the same user profile that uses this UDF: one browser process serves them
+  all, and they share cookies, storage and sessions. The folder roams with the profile. Pass
+  an own folder under `@LocalAppDataDir` for confidential state.
+* After a crash the runtime can refuse the next start for up to a minute (`@error = 4`,
+  `@extended = 0x800700AA`). Wait and create again.

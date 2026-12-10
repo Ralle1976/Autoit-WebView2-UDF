@@ -181,6 +181,10 @@ UDF that failed; anything else is the HRESULT of the runtime
   UDF, the handlers of AutoIt take over`
 - `@error = 6`: do not call `_WebView2_Create()` from inside a WebView2 callback
   while another creation is waiting — create instances one after the other
+- `@error = 4` with `@extended = 0x800700AA`: the browser process of the user data
+  folder from an earlier host is still alive and refuses new creations, for up to a
+  minute after a crash. The call answers at once — wait and create again (see
+  [Troubleshooting](docs/wiki/Troubleshooting.md))
 
 ### JavaScript communication fails
 

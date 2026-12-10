@@ -202,7 +202,7 @@ Local $aWebView = _WebView2_Create($hWnd, $iX, $iY, $iWidth, $iHeight [, $sUserD
 | $iY | Integer | Y position in pixels |
 | $iWidth | Integer | Width in pixels |
 | $iHeight | Integer | Height in pixels |
-| $sUserDataFolder | String | (Optional) Custom user data folder. Default: @LocalAppDataDir |
+| $sUserDataFolder | String | (Optional) User data folder for cookies, storage and sessions. Default: a folder named `WebView2UDF` under `@AppDataDir` (`@AppDataDir & "\WebView2UDF"`). Every program of the same user profile that uses this UDF without its own folder shares it, and it roams with the profile. Pass an own folder under `@LocalAppDataDir` for confidential state |
 | $bCheckRuntime | Boolean | (Optional) Check runtime on create. Default: True |
 
 **Return Value:**
@@ -220,6 +220,9 @@ Local $aWebView = _WebView2_Create($hWnd, $iX, $iY, $iWidth, $iHeight [, $sUserD
   - 7 = The user data folder is a file or lies below one
 - `@extended` of error 3 and 4: `2` = the step did not answer within 60 seconds; any
   other value = the HRESULT of the runtime (a refused creation answers at once)
+- `@extended = 0x800700AA` of error 4: the browser process of the user data folder from
+  an earlier host is still alive and refuses new creations. Wait and create again; see
+  "Error 3 or 4" in [Troubleshooting](Troubleshooting.md)
 
 **Example:**
 ```autoit
@@ -1811,6 +1814,10 @@ removes 300 frames and runs 50 cycles of creating and closing a control.
 
 For error 3 and 4, `@extended = 2` means the step did not answer within 60 seconds; any
 other value is the HRESULT of the runtime.
+
+`@extended = 0x800700AA` of error 4 means that the browser process of the user data folder
+from an earlier host is still alive and refuses new creations; after a crash this can last
+up to a minute. The call answers at once; wait and create again.
 
 These are the codes of `_WebView2_Create`. The page interaction functions use their own
 scheme - see the table at the top of [Page Interaction](#page-interaction-webview2_domau3) -

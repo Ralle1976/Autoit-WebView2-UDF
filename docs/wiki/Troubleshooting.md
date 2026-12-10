@@ -138,6 +138,8 @@ Solutions for common WebView2 UDF issues.
 - `@extended = 2`: the step did not answer within 60 seconds
 - Any other `@extended`: a small number (1, 3, 4, 5) names a step of the UDF that
   failed; anything else is the HRESULT of the runtime
+- `@error = 4` with `@extended = 0x800700AA`: the browser process of the user data
+  folder from an earlier host is still alive and refuses new creations
 
 **Solutions:**
 
@@ -159,6 +161,21 @@ Solutions for common WebView2 UDF issues.
 
 4. **`@error = 6`:** the script called `_WebView2_Create()` from inside a WebView2
    callback while another creation was waiting. Create instances one after the other.
+
+5. **`@extended = 0x800700AA`:** the browser process of the user data folder from an
+   earlier host is still alive, and while it lives it refuses every new creation in the
+   folder (measured on Runtime 158.0.4370.61: in two runs after a host that had run for
+   a minute, nine starts from 1 s to 49 s were refused and the start at 55 s was free).
+   The call answers within half a second, so wait and create again: a loop with a pause
+   of a few seconds costs nothing. Which end leaves the process behind was not isolated.
+   In the runs of this version it stayed after a shell tool ended the host by a signal
+   (`timeout`). It ended with the host, and the next start was free at once, after
+   `taskkill /F` (six runs: a quiet page, 3 000 unanswered requests and an aborted
+   soak, on x64 and x86), after the script's own end, after a fatal script error and
+   after an access violation. Handle the code instead of relying on either. Programs
+   that use the default folder `@AppDataDir & "\WebView2UDF"` share that browser
+   process, so the refused start can belong to a program that did not crash (see
+   `SECURITY.md`).
 
 ---
 
