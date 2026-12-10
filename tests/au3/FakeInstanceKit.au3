@@ -38,6 +38,8 @@ Global $g_iFakeIsSuccess = 1     ; what get_IsSuccess answers
 Global $g_iFakeTryString = 0     ; what TryGetWebMessageAsString answers; anything but S_OK stands for a JSON post
 Global $g_sFakePosted = ""       ; the text of a plain post
 Global $g_sFakeJson = ""         ; the text of a JSON post
+Global $g_sFakeSource = ""       ; what get_Source answers: the address of the document that sent
+Global $g_iFakeSource = 0        ; what get_Source answers; anything but S_OK stands for a runtime that does not tell
 
 ; What the callbacks of the test saw
 Global $g_iNavigationA = 0
@@ -71,7 +73,7 @@ Func _FakeInstances()
     $aArgs[3] = DllCallbackRegister("_FakeGetIsSuccess", "long", "ptr;ptr")
     $g_pFakeNavigationArgs = _FakeComObject($aArgs)
 
-    $aArgs[3] = 0
+    $aArgs[3] = DllCallbackRegister("_FakeGetSource", "long", "ptr;ptr")      ; get_Source
     $aArgs[5] = DllCallbackRegister("_FakeTryGetString", "long", "ptr;ptr")   ; TryGetWebMessageAsString
     $aArgs[4] = DllCallbackRegister("_FakeGetJson", "long", "ptr;ptr")        ; get_WebMessageAsJson
     $g_pFakeMessageArgs = _FakeComObject($aArgs)
@@ -157,6 +159,12 @@ Func _FakeGetIsSuccess($pSelf, $pOut)
     DllStructSetData(DllStructCreate("int", $pOut), 1, $g_iFakeIsSuccess)
     Return 0
 EndFunc   ; ==> _FakeGetIsSuccess
+
+Func _FakeGetSource($pSelf, $ppText)
+    If $g_iFakeSource <> 0 Then Return $g_iFakeSource
+    DllStructSetData(DllStructCreate("ptr", $ppText), 1, _FakeComWideString($g_sFakeSource))
+    Return 0
+EndFunc   ; ==> _FakeGetSource
 
 Func _FakeTryGetString($pSelf, $ppText)
     If $g_iFakeTryString <> 0 Then Return $g_iFakeTryString
