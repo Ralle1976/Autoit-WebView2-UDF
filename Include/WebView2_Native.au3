@@ -1032,8 +1032,9 @@ Func _WebView2_Close($pController)
     EndIf
 
     ; Closing detaches nothing: the events stay on the closed control. What goes
-    ; is its row, so that a pointer the runtime hands out again is not taken for it
+    ; are its rows, so that a pointer the runtime hands out again is not taken for it
     _WV2EV_Forget($pWebView2)
+    _WV2FR_Forget($pWebView2)
     _WV2SQ_Prune()
 
     Return True

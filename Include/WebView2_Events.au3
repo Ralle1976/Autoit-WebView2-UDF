@@ -36,7 +36,6 @@ Global Const $WV2_EVENT_MESSAGE = 2      ; WebMessageReceived
 Global Const $WV2_EVENT_DIALOG = 4       ; ScriptDialogOpening
 Global Const $WV2_EVENT_NEWWINDOW = 8    ; NewWindowRequested
 Global Const $WV2_EVENT_NAVSTART = 16    ; NavigationStarting
-Global Const $WV2_EVENT_FRAMENAVSTART = 32 ; FrameNavigationStarting
 
 ; One row per instance, its ICoreWebView2 pointer in column 0
 Global Const $WV2EV_COL_EVENTS = 1            ; the events registered on the instance, one bit each
