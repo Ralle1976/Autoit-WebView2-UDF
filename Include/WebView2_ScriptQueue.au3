@@ -187,24 +187,26 @@ EndFunc   ; ==> _WV2SQ_Answer
 ;                  |2 - the answer did not arrive in time (@extended = 0)
 ;                  |3 - the completion reported a failure (@extended = the HRESULT)
 ; Remarks .......: The wait pumps the messages of the thread, so the answers of other
-;                  requests arrive meanwhile - they go into their own rows.
+;                  requests arrive meanwhile - they go into their own rows. The row of
+;                  the waiting request is looked up by its number before every access:
+;                  a callback that ran during the dispatch may have removed a row.
 ; ===============================================================================================================================
 Func _WV2SQ_Wait($iId, $iTimeout = 5000)
-    Local $iRow = _WV2SQ_Row($iId)
-    If $iRow < 0 Then Return SetError(1, 0, "")
+    If _WV2SQ_Row($iId) < 0 Then Return SetError(1, 0, "")
 
+    Local $iRow = 0
     Local $hTimer = TimerInit()
     Local $tMSG = DllStructCreate("hwnd hWnd;uint message;wparam wParam;lparam lParam;dword time;int pt[2]")
 
     While 1
-        If $__g_aWV2SQ_Rows[$iRow][$WV2SQ_COL_DONE] Then ExitLoop
-
         While _WV2CB_PeekMessage($tMSG, 0, 0, 0, 1)
             _WV2CB_TranslateMessage($tMSG)
             _WV2CB_DispatchMessage($tMSG)
         WEnd
 
-        ; A callback of another request may have pruned the queue meanwhile
+        ; Looked up by number after every dispatch and every sleep: a callback that
+        ; ran meanwhile may have removed a row before this one, and an index that
+        ; survived would read the row behind it
         $iRow = _WV2SQ_Row($iId)
         If $iRow < 0 Then Return SetError(1, 0, "")
         If $__g_aWV2SQ_Rows[$iRow][$WV2SQ_COL_DONE] Then ExitLoop

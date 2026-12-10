@@ -28,6 +28,9 @@
 Global $g_sSeenResult = ""
 Global $g_bSeenSuccess = False
 Global $g_iSeenCalls = 0
+; The requests the timer answers
+Global $g_iLate = 0, $g_iWaiting = 0, $g_iOther = 0, $g_iExtra = 0
+Global $g_iTimerStep = 0
 
 _TestRequests()
 _TestAnswerOfOwnRequest()
@@ -36,6 +39,7 @@ _TestTimeoutAndFailure()
 _TestCallback()
 _TestUnknownRequest()
 _TestPublicEntry()
+_TestWaitByNumber()
 Exit _SelfTestDone("scriptqueue-selftest")
 
 ; #FUNCTION# ====================================================================================================================
@@ -214,6 +218,31 @@ Func _TestPublicEntry()
     _SelfTestCheck($bAccepted = False And $iError = 1, "a defined callback name passes the guard and fails at the WebView2")
 EndFunc   ; ==> _TestPublicEntry
 
+; #FUNCTION# ====================================================================================================================
+; Name ..........: _TestWaitByNumber
+; Description ...: A row that is removed while a call waits does not move the answer it reads
+; Remarks .......: Measured on the runtime (M9): the late answer of an abandoned request
+;                  and a callback that places a new request while another call waits. The
+;                  new request prunes the abandoned row, the waiting row moves up, and a
+;                  wait that keeps the index of its row reads the row behind it.
+; ===============================================================================================================================
+Func _TestWaitByNumber()
+    $g_iLate = _WV2SQ_New()
+    _WV2SQ_Wait($g_iLate, 30)
+    $g_iWaiting = _WV2SQ_New()
+    $g_iOther = _WV2SQ_New()
+
+    $g_iTimerStep = 1
+    AdlibRegister("_TimerPlaysRuntime", 20)
+    Local $sResult = _WV2SQ_Wait($g_iWaiting, 2000)
+    AdlibUnregister("_TimerPlaysRuntime")
+
+    _SelfTestSame($sResult, '"own"', "a wait whose row is moved by a removed one returns the answer of its own request")
+
+    _WV2SQ_Drop($g_iOther)
+    _WV2SQ_Drop($g_iExtra)
+EndFunc   ; ==> _TestWaitByNumber
+
 ; --- helpers of the self-test ---------------------------------------------------------------
 
 ; #FUNCTION# ====================================================================================================================
@@ -236,6 +265,21 @@ Func _CaptureAnswer($sResult, $bSuccess)
     $g_bSeenSuccess = $bSuccess
     $g_iSeenCalls += 1
 EndFunc   ; ==> _CaptureAnswer
+
+; The timer stands in for the runtime: it runs while the wait sleeps
+Func _TimerPlaysRuntime()
+    If $g_iTimerStep = 1 Then
+        ; First the page answers the abandoned request and another one, then a new
+        ; request prunes the abandoned row
+        $g_iTimerStep = 2
+        _Answer($g_iLate, 0, '"late"')
+        _Answer($g_iOther, 0, '"other"')
+        $g_iExtra = _WV2SQ_New()
+        Return
+    EndIf
+    AdlibUnregister("_TimerPlaysRuntime")
+    _Answer($g_iWaiting, 0, '"own"')
+EndFunc   ; ==> _TimerPlaysRuntime
 
 ; ===============================================================================================================================
 ; End of ScriptQueueSelfTest.au3
