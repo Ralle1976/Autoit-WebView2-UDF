@@ -84,7 +84,7 @@ bin/
 
 **Important:** The correct architecture DLL (x86 or x64) is automatically selected based on your AutoIt version.
 
-The UDF looks for the DLLs in the script directory, in a `bin` folder next to the script or up to three levels above it, in an `Include` folder next to the script or one level above it, and finally in the system directory. Files without the `_x86`/`_x64` suffix are accepted as a fallback.
+The UDF looks for the DLLs in the script directory, in a `bin` folder next to the script or up to three levels above it, and in an `Include` folder next to the script or one level above it - and nowhere else: not in the system directory and not in the profile of the user, where every program of the same user could put a DLL. Files without the `_x86`/`_x64` suffix are accepted as a fallback. A relative path that a script gives to `_WebView2_GetLoaderDll()` counts from the script directory, never from the working directory.
 
 ### Step 3: Verification
 

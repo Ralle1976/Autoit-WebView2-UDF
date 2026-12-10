@@ -219,6 +219,13 @@ All notable changes to the WebView2 UDF are documented here.
 - `tests/au3/CreationSelfTest.au3` grew from 42 to 73 checks: the waits that ask the
   handler of their creation, a late answer of an earlier creation, and a helper DLL
   without the export.
+- `scripts/check_udf_rules.py` has a second rule: no function of the UDF that opens a DLL
+  names the system folder or the profile of the user (`@SystemDir`, `@WindowsDir`,
+  `@LocalAppDataDir`). Before the change below the rule counts seven lines.
+- `tests/au3/HelperProtocolSelfTest.au3`: the three tests of what the wait of a creation
+  reads from the handler of the helper DLL (38 checks), moved out of
+  `CreationSelfTest.au3` without a change. `CreationSelfTest.au3` keeps the guards of a
+  creation and asks eight times which file the two searches load (43 checks).
 
 ### Changed
 
@@ -228,6 +235,23 @@ All notable changes to the WebView2 UDF are documented here.
   `is older than this UDF, the handlers of AutoIt take over`, and the script runs without
   the DLL. The waits of a creation moved from `WebView2_Callbacks.au3` to
   `WebView2_Notify.au3`.
+- **Breaking:** the UDF no longer looks for `WebView2Loader.dll` and `WebView2Helper.dll`
+  in the system directory, in `System32` and `SysWOW64`, or in the profile of the user
+  (`%LOCALAPPDATA%\WebView2UDF`, `%LOCALAPPDATA%\Microsoft\WebView2\Loader`). Every
+  program of the same user can put a DLL there, so every application that uses the UDF
+  would load it. The search knows the folder of the script, a `bin` folder next to it or
+  up to three levels above it, and an `Include` folder next to it or one level above,
+  and nothing else. An installation that kept the DLLs in one of the old places moves
+  them into a folder of the script, or names the files before the first
+  `_WebView2_Create()`: `_WebView2_GetLoaderDll($sPath)` takes the path of the loader,
+  `_WV2CB_LoadHelperDll($sPath)` the path of the helper.
+- A relative path in `$sPath` of `_WebView2_GetLoaderDll()` and `_WV2CB_LoadHelperDll()`
+  counts from the folder of the script, never from the working directory. Before this
+  change the path stood before the fixed places of the list and followed the search
+  order of Windows, which includes the working directory. Measured before the fix on x64
+  and x86: a DLL that only a relative path from the working directory reached was
+  loaded. The console says now when a path that was given is not there, and the line
+  `not found` names the places the UDF looked in.
 
 ### Fixed
 

@@ -25,7 +25,7 @@ Contributions are welcome when kept focused, verifiable, and clean.
 
 - `check_public_hygiene.py` scans for leaked secrets, private addresses, local paths and AI artifacts.
 - `check_protocol.py` compares the vtable indices, window message IDs, and `DllCall` signatures of `src/WebView2Helper.c` and the UDF against `WebView2.h` in `bin/webview2.nupkg`. Every vtable access needs a `<method> is at index <n>` comment (UDF) or `<method> is at VTable index <n>` comment (helper) directly above it, and methods that take a struct by value such as `put_Bounds` need an `@AutoItX64` branch.
-- `check_udf_rules.py` reads the code of `Include/` and fails on what no test on one machine can see: code that reads `wParam` or `lParam` of a window message. Any process of the user can post the messages of a creation, so `_WV2CB_NotifyProc` only hands both on to `CallWindowProcW`, and a wait asks the handler of the helper DLL instead.
+- `check_udf_rules.py` reads the code of `Include/` and fails on what no test on one machine can see: code that reads `wParam` or `lParam` of a window message. Any process of the user can post the messages of a creation, so `_WV2CB_NotifyProc` only hands both on to `CallWindowProcW`, and a wait asks the handler of the helper DLL instead. The second rule: no function of the UDF that opens a DLL names the system folder or the profile of the user, because every program of the user can put a DLL there. The search knows the folder of the script and its `bin` and `Include` folders.
 
 ## Review Gate
 

@@ -13,8 +13,10 @@ Solutions for common WebView2 UDF issues.
 - "DLL not found" error
 
 **Causes:**
-- DLL files missing from Include folder
+- DLL files missing from the `Include` folder
 - Wrong architecture (x86 vs x64)
+- The DLL is in the system directory or in the profile of the user: the UDF does not
+  look there any more (see the migration note in the `CHANGELOG.md`)
 
 **Solutions:**
 
@@ -36,7 +38,14 @@ Solutions for common WebView2 UDF issues.
    EndIf
    ```
 
-3. Copy DLLs to script directory as fallback
+3. Copy the DLLs into the folder of the script, or into a `bin` or `Include` folder
+   there. The UDF looks in the folder of the script, in a `bin` folder next to it or up
+   to three levels above it and in an `Include` folder next to it or one level above it,
+   and nowhere else: not in the system directory and not in the profile of the user
+4. A path that the script gives to `_WebView2_GetLoaderDll()` counts from the folder of
+   the script when it is relative, never from the working directory. The console says
+   `is not there (a relative path counts from the folder of the script)` when it leads
+   nowhere
 
 ---
 

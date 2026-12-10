@@ -176,11 +176,12 @@ variant based on the AutoIt architecture.
 Local $bOk = _WebView2_GetLoaderDll()
 ```
 
-**Parameters:** None
+**Parameters:**
+- `$sPath` (Optional) - Path to `WebView2Loader.dll`. A relative path counts from the folder of the script, never from the working directory.
 
 **Return Value:**
 - `True` - DLL loaded successfully
-- `False` - DLL not found (put it in the script directory or in a `bin/` or `Include/` folder)
+- `False` - DLL not found (put it in the script directory or in a `bin/` or `Include/` folder next to it or above it - the UDF looks nowhere else, not in the system directory and not in the profile of the user)
 
 ---
 

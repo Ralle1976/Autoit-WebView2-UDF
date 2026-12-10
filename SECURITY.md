@@ -126,6 +126,10 @@ as SQL literals by `SQLiteManager`'s import/dump code.
   closing the instance clears the rows the runtime answers during the close.
 * A window message never carries a pointer into the UDF. The result of a creation step is
   read from memory the UDF owns; a posted message only wakes the waiting call.
+* The UDF loads `WebView2Loader.dll` and `WebView2Helper.dll` from the directory of the
+  script and its `bin` and `Include` folders. It does not fall back to the system
+  directory or to a folder in the user profile. Keep those folders writable only for
+  administrators and the account that installed the application.
 * No script call waits inside a callback of the UDF. No answer can arrive while the
   callback runs, so `_WebView2_ExecuteScript()` and the page interaction functions answer
   `@error = 4` with `@extended = 0x80010001` at once, and the process gets one console

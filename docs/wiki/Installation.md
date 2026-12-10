@@ -152,6 +152,13 @@ The UDF does not use a helper DLL of an earlier version: it needs the export
 `is older than this UDF, the handlers of AutoIt take over`. Update `bin/` together with
 the `Include` folder.
 
+The UDF looks for both DLLs in the folder of the script, in a `bin` folder next to it or
+up to three levels above it, and in an `Include` folder next to it or one level above it,
+and nowhere else: not in the system directory and not in the profile of the user, where
+every program of the same user could put a DLL. A relative path that a script gives to
+`_WebView2_GetLoaderDll()` counts from the folder of the script, never from the working
+directory.
+
 ---
 
 ## Step 4: Verification
@@ -221,11 +228,12 @@ _WebView2_Close($aWebView)
 - "DLL not found" message
 
 **Solution:**
-1. Verify DLLs exist in Include folder:
-   - `WebView2Loader_x64.dll` (for 64-bit AutoIt)
-   - `WebView2Loader_x86.dll` (for 32-bit AutoIt)
+1. Verify that `WebView2Loader_x64.dll` (for 64-bit AutoIt) or `WebView2Loader_x86.dll`
+   (for 32-bit AutoIt) is in the `Include` folder, in a `bin` folder or in the folder of
+   the script. The UDF looks nowhere else: not in the system directory and not in the
+   profile of the user
 2. Check file permissions
-3. Copy DLL to script directory if needed
+3. Copy the DLL into the folder of the script if needed
 
 ### Error 2: Runtime not installed
 
