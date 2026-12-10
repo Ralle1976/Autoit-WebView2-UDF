@@ -9,6 +9,7 @@ EXPORTS
     WV2Helper_CreateScriptHandler
     WV2Helper_GetEnvironment
     WV2Helper_GetController
+    WV2Helper_GetHandlerResult
     WV2Helper_GetWebView2
     WV2Helper_GetLastMessage
     WV2Helper_GetScriptResult

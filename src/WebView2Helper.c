@@ -27,10 +27,15 @@ static const GUID IID_ICoreWebView2 =
     {0x76eceacb, 0x0462, 0x4d94, {0xac, 0x83, 0x42, 0x3a, 0x67, 0x93, 0x77, 0x5e}};
 
 /* Window message IDs for AutoIt communication
- * These have to be the ones Include/WebView2_Callbacks.au3 listens for
+ * These have to be the ones Include/WebView2_Callbacks.au3 declares
  * ($WM_WV2_*). WM_APP, not WM_USER: the UDF reads WM_APP. A helper that
  * posts on WM_USER is not read - the waits time out, and a creation the
- * runtime refused looks like one that never answered. */
+ * runtime refused looks like one that never answered.
+ *
+ * The two messages of a creation only wake the waiting call. Any process
+ * can post them, so the UDF takes neither the pointer nor the result code
+ * from them: it asks WV2Helper_GetHandlerResult for what the runtime handed
+ * the handler of that creation. */
 #define WM_WV2_ENVIRONMENT_CREATED  (WM_APP + 100)
 #define WM_WV2_CONTROLLER_CREATED   (WM_APP + 101)
 #define WM_WV2_NAVIGATION_COMPLETED (WM_APP + 102)
@@ -58,23 +63,34 @@ static void EnsureCriticalSection(void) {
 }
 
 /* Forward declarations */
-typedef struct EnvironmentHandler EnvironmentHandler;
-typedef struct ControllerHandler ControllerHandler;
 typedef struct NavigationHandler NavigationHandler;
 typedef struct WebMessageHandler WebMessageHandler;
 typedef struct ScriptHandler ScriptHandler;
+
+/* What a completed handler of a creation keeps. Invoke writes the answer of
+ * the runtime under g_cs; the waiting call reads it through
+ * WV2Helper_GetHandlerResult. The answer stays with the handler it was given
+ * to: the globals below keep the last object of any creation, which a late
+ * answer of an earlier one can change. A handler of the environment and a
+ * handler of the controller are the same thing with another vtable. */
+typedef struct CreationHandler {
+    void** lpVtbl;
+    LONG refCount;
+    HWND hNotifyWnd;
+    BOOL done;
+    HRESULT result;
+    void* object;   /* the environment or the controller the runtime handed over */
+    void* webView;  /* the CoreWebView2 of that controller */
+} CreationHandler;
+
+typedef CreationHandler EnvironmentHandler;
+typedef CreationHandler ControllerHandler;
 
 /* ============================================================================
  * ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler Implementation
  * ============================================================================ */
 
 typedef HRESULT (__stdcall *PFNENVINVOKE)(void* pHandler, HRESULT result, void* pEnv);
-
-typedef struct EnvironmentHandler {
-    void** lpVtbl;
-    LONG refCount;
-    HWND hNotifyWnd;
-} EnvironmentHandler;
 
 static HRESULT __stdcall EnvHandler_QueryInterface(EnvironmentHandler* pThis, REFIID riid, void** ppvObject) {
     if (IsEqualGUID(riid, &IID_IUnknown)) {
@@ -104,13 +120,19 @@ static HRESULT __stdcall EnvHandler_Invoke(EnvironmentHandler* pThis, HRESULT re
 
     if (SUCCEEDED(result) && pEnvironment != NULL) {
         g_pEnvironment = pEnvironment;
+        pThis->object = pEnvironment;
         /* AddRef to keep the environment alive */
         ((ULONG (__stdcall *)(void*))(*((void***)pEnvironment))[1])(pEnvironment);
     }
 
+    /* The answer stays with this handler: the wait of a later creation asks
+     * for its own handler and does not find this one */
+    pThis->result = result;
+    pThis->done = TRUE;
+
     LeaveCriticalSection(&g_cs);
 
-    /* Notify AutoIt */
+    /* Wake the waiting call. The UDF reads nothing out of the message. */
     if (pThis->hNotifyWnd) {
         PostMessage(pThis->hNotifyWnd, WM_WV2_ENVIRONMENT_CREATED, (WPARAM)result, (LPARAM)pEnvironment);
     }
@@ -129,12 +151,6 @@ static void* EnvHandler_VTable[] = {
 /* ============================================================================
  * ICoreWebView2CreateCoreWebView2ControllerCompletedHandler Implementation
  * ============================================================================ */
-
-typedef struct ControllerHandler {
-    void** lpVtbl;
-    LONG refCount;
-    HWND hNotifyWnd;
-} ControllerHandler;
 
 static HRESULT __stdcall CtrlHandler_QueryInterface(ControllerHandler* pThis, REFIID riid, void** ppvObject) {
     if (IsEqualGUID(riid, &IID_IUnknown)) {
@@ -164,22 +180,30 @@ static HRESULT __stdcall CtrlHandler_Invoke(ControllerHandler* pThis, HRESULT re
 
     if (SUCCEEDED(result) && pController != NULL) {
         g_pController = pController;
+        pThis->object = pController;
         /* AddRef to keep the controller alive */
         ((ULONG (__stdcall *)(void*))(*((void***)pController))[1])(pController);
 
         /* Get ICoreWebView2 from controller */
         /* get_CoreWebView2 is at VTable index 25 */
         void*** pCtrlVT = (void***)pController;
-        HRESULT hr = ((HRESULT (__stdcall *)(void*, void**))(*pCtrlVT)[25])(pController, &g_pWebView2);
-        if (SUCCEEDED(hr) && g_pWebView2 != NULL) {
+        void* pWebView2 = NULL;
+        HRESULT hr = ((HRESULT (__stdcall *)(void*, void**))(*pCtrlVT)[25])(pController, &pWebView2);
+        if (SUCCEEDED(hr) && pWebView2 != NULL) {
             /* AddRef the WebView2 */
-            ((ULONG (__stdcall *)(void*))(*((void***)g_pWebView2))[1])(g_pWebView2);
+            ((ULONG (__stdcall *)(void*))(*((void***)pWebView2))[1])(pWebView2);
+            g_pWebView2 = pWebView2;
+            pThis->webView = pWebView2;
         }
     }
 
+    /* The answer stays with this handler, like the one of the environment */
+    pThis->result = result;
+    pThis->done = TRUE;
+
     LeaveCriticalSection(&g_cs);
 
-    /* Notify AutoIt */
+    /* Wake the waiting call. The UDF reads nothing out of the message. */
     if (pThis->hNotifyWnd) {
         PostMessage(pThis->hNotifyWnd, WM_WV2_CONTROLLER_CREATED, (WPARAM)result, (LPARAM)pController);
     }
@@ -431,6 +455,9 @@ __declspec(dllexport) void __stdcall WV2Helper_Cleanup(void) {
     }
 }
 
+/* The reference from the creation is kept and never released: the handler,
+ * and with it the answer for the waiting call, stays readable for the life of
+ * the process, also after the runtime let go of it. */
 __declspec(dllexport) void* __stdcall WV2Helper_CreateEnvironmentHandler(HWND hNotifyWnd) {
     EnsureCriticalSection();
     EnvironmentHandler* pHandler = (EnvironmentHandler*)malloc(sizeof(EnvironmentHandler));
@@ -439,6 +466,10 @@ __declspec(dllexport) void* __stdcall WV2Helper_CreateEnvironmentHandler(HWND hN
     pHandler->lpVtbl = EnvHandler_VTable;
     pHandler->refCount = 1;
     pHandler->hNotifyWnd = hNotifyWnd ? hNotifyWnd : g_hNotifyWnd;
+    pHandler->done = FALSE;
+    pHandler->result = S_OK;
+    pHandler->object = NULL;
+    pHandler->webView = NULL;
 
     return pHandler;
 }
@@ -451,6 +482,10 @@ __declspec(dllexport) void* __stdcall WV2Helper_CreateControllerHandler(HWND hNo
     pHandler->lpVtbl = CtrlHandler_VTable;
     pHandler->refCount = 1;
     pHandler->hNotifyWnd = hNotifyWnd ? hNotifyWnd : g_hNotifyWnd;
+    pHandler->done = FALSE;
+    pHandler->result = S_OK;
+    pHandler->object = NULL;
+    pHandler->webView = NULL;
 
     return pHandler;
 }
@@ -497,6 +532,38 @@ __declspec(dllexport) void* __stdcall WV2Helper_GetEnvironment(void) {
 
 __declspec(dllexport) void* __stdcall WV2Helper_GetController(void) {
     return g_pController;
+}
+
+/* Whether the runtime called a completed handler of a creation, and what it
+ * handed it: the result code, the environment or the controller, and for a
+ * controller also its CoreWebView2. The waiting call asks for the handler it
+ * had this DLL make, so a late answer of an earlier creation is not taken for
+ * its own, whatever order the answers arrive in.
+ * FALSE for anything that is no creation handler of this DLL: the pointer
+ * comes from the UDF as a number, and it is not read where it points to
+ * unless the memory there may be read. */
+__declspec(dllexport) BOOL __stdcall WV2Helper_GetHandlerResult(void* pHandler, HRESULT* pResult, void** ppObject, void** ppWebView) {
+    if (pHandler == NULL || pResult == NULL) return FALSE;
+
+    MEMORY_BASIC_INFORMATION mbi;
+    if (VirtualQuery(pHandler, &mbi, sizeof(mbi)) != sizeof(mbi)) return FALSE;
+    /* PAGE_GUARD and PAGE_NOACCESS say no; otherwise one of the read flags
+     * has to be set (PAGE_EXECUTE lets a page be executed, not read) */
+    if (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0 || (mbi.Protect & 0xEE) == 0) return FALSE;
+    if ((BYTE*)pHandler + sizeof(CreationHandler) > (BYTE*)mbi.BaseAddress + mbi.RegionSize) return FALSE;
+
+    CreationHandler* p = (CreationHandler*)pHandler;
+    if (p->lpVtbl != EnvHandler_VTable && p->lpVtbl != CtrlHandler_VTable) return FALSE;
+
+    EnterCriticalSection(&g_cs);
+    BOOL done = p->done;
+    if (done) {
+        *pResult = p->result;
+        if (ppObject) *ppObject = p->object;
+        if (ppWebView) *ppWebView = p->webView;
+    }
+    LeaveCriticalSection(&g_cs);
+    return done;
 }
 
 __declspec(dllexport) void* __stdcall WV2Helper_GetWebView2(void) {

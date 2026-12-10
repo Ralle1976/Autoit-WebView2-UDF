@@ -28,7 +28,7 @@ UDF_FILES = sorted((REPO_ROOT / "Include").glob("WebView2_*.au3"))
 IUNKNOWN_SLOTS = 3
 PE_MACHINES = {0x14C: "x86", 0x8664: "x64"}
 RETURN_TYPES = {"void": {"none"}, "BOOL": {"bool"}, "LPCWSTR": {"wstr"}, "void*": {"ptr"}}
-PARAM_TYPES = {"HWND": {"hwnd", "ptr"}}
+PARAM_TYPES = {"HWND": {"hwnd", "ptr"}, "void*": {"ptr"}, "void**": {"ptr*"}, "HRESULT*": {"long*"}}
 
 UDF_FUNC_RX = re.compile(r"^\s*Func\s+\w+\(", re.M)
 UDF_SLOTS_RX = re.compile(r'(\$\w+)\s*=\s*DllStructCreate\("ptr\[(\d+)\]"')
