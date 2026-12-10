@@ -372,6 +372,7 @@ that is neither is not checked by every function: pass a pointer.
 | `_WebView2_NavigateAndWait()` | Navigate to URL and block until loaded |
 | `_WebView2_ExecuteScript()` | Execute JavaScript (synchronous) |
 | `_WebView2_ExecuteScriptAsync()` | Execute JavaScript (asynchronous) |
+| `_WebView2_ScriptQueuePending()` | Count the script calls that have not answered yet |
 | `_WebView2_GetSource()` | Get current URL |
 | `_WebView2_GetTitle()` | Get document title |
 | `_WebView2_GetVersion()` | Get the browser version of the loaded WebView2 Runtime |
@@ -391,7 +392,8 @@ that is neither is not checked by every function: pass a pointer.
 | `_WebView2_Close()` | Close WebView2 instance |
 
 `_WebView2_ExecuteScript()` and `_WebView2_ExecuteScriptAsync()` are defined in
-`WebView2_Execute.au3`, which `WebView2_Native.au3` includes.
+`WebView2_Execute.au3` and `_WebView2_ScriptQueuePending()` in `WebView2_ScriptQueue.au3`;
+`WebView2_Native.au3` includes both.
 
 ### JSON String Literals (WebView2_Json.au3, included by WebView2_Native.au3)
 

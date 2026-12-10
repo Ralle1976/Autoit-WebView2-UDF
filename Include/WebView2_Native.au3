@@ -1014,20 +1014,27 @@ Func _WebView2_Close($pController)
     ; Close is at index 24
     Local $pClose = DllStructGetData($tMethods, 1, 25)
 
+    Local $pWebView2 = 0
+    For $i = 1 To $__g_aWV2_Instances[0][0]
+        If $__g_aWV2_Instances[$i][2] = $pController Then
+            $pWebView2 = $__g_aWV2_Instances[$i][3]
+            ExitLoop
+        EndIf
+    Next
+    ; The queue is told first: answers that arrive inside Close reach nobody.
+    _WV2SQ_Closing($pWebView2)
+
     ; Call Close()
     Local $aResult = DllCallAddress("long", $pClose, "ptr", $pController)
     If @error Or $aResult[0] <> $WV2_S_OK Then
+        _WV2SQ_Reopen($pWebView2)
         Return SetError(2, $aResult[0], False)
     EndIf
 
     ; Closing detaches nothing: the events stay on the closed control. What goes
     ; is its row, so that a pointer the runtime hands out again is not taken for it
-    For $i = 1 To $__g_aWV2_Instances[0][0]
-        If $__g_aWV2_Instances[$i][2] = $pController Then
-            _WV2EV_Forget($__g_aWV2_Instances[$i][3])
-            ExitLoop
-        EndIf
-    Next
+    _WV2EV_Forget($pWebView2)
+    _WV2SQ_Prune()
 
     Return True
 EndFunc   ; ==> _WebView2_Close

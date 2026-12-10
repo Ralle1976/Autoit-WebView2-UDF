@@ -434,15 +434,16 @@ _WebView2_ExecuteScriptAsync($aWebView, $sScript [, $fCallback = 0])
   - 4 = $fCallback is neither 0 nor a function
 
 **Notes:**
-- The answer arrives when the UDF pumps messages the next time - in a call of
-  `_WebView2_ExecuteScript()`, `_WebView2_WaitForNavigation()` or any other function that
-  waits. A script that hands a script over and then waits in its own message loop without
-  calling the UDF never gets the callback
+- The answer arrives without the script doing anything: AutoIt dispatches the messages
+  in `Sleep()` and between its statements. It does not arrive while the script stays
+  inside a native call, and not for a control that closes before the answer
 - The callback runs on the UI thread inside the completion handler: keep it short and do
   not call WebView2 functions inside it
 - `$sResult` is the JSON text the page returned (`null` when the script returns `undefined`
   or throws); `$bSuccess` is False when the completion reported a failure
 - A call without a callback keeps the behavior of earlier versions: nothing is collected
+- `_WebView2_ScriptQueuePending()` tells how many calls, over every control of the script,
+  are still waiting for an answer
 
 **Example:**
 ```autoit
@@ -451,7 +452,7 @@ Func _OnAnswer($sResult, $bSuccess)
 EndFunc
 
 _WebView2_ExecuteScriptAsync($aWebView, "document.title", "_OnAnswer")
-_WebView2_ExecuteScript($aWebView, "1")   ; any waiting call delivers the answer
+Sleep(100)   ; the answer arrives while the script sleeps
 ```
 
 **Use Cases:**
@@ -463,6 +464,35 @@ _WebView2_ExecuteScript($aWebView, "1")   ; any waiting call delivers the answer
 ```autoit
 ; Change page content (no return needed)
 _WebView2_ExecuteScriptAsync($aWebView, "document.body.style.backgroundColor = 'red'")
+```
+
+---
+
+### _WebView2_ScriptQueuePending
+
+Counts the script calls that have not answered yet, over every WebView2 of the script.
+Defined in `WebView2_ScriptQueue.au3`, which `WebView2_Native.au3` includes.
+
+```autoit
+Local $iOpen = _WebView2_ScriptQueuePending()
+```
+
+**Parameters:** None
+
+**Return Value:**
+- The number of requests without an answer; sets `@error = 0` and `@extended = 0`
+
+**Notes:**
+- A request is open from `_WebView2_ExecuteScript()` or `_WebView2_ExecuteScriptAsync()`
+  until the page has run the script - also when the call itself ran out of time long
+  before. The count shows that a late answer is still on its way
+- Closing a control answers its open requests. A script that never answers - an endless
+  loop in the page, for example - stays counted until the control is closed
+
+**Example:**
+```autoit
+_WebView2_ExecuteScriptAsync($aWebView, "document.title", "_OnAnswer")
+ConsoleWrite("Open requests: " & _WebView2_ScriptQueuePending() & @CRLF)   ; 1
 ```
 
 ---

@@ -43,10 +43,11 @@
 ; Author ........: Ralle1976
 ; Remarks .......: Text results are JSON string literals including the quotes; decode
 ;                  them with _WebView2_JsonUnquote. A script that returns undefined or
-;                  throws yields "null". If a call times out, the script still runs and
-;                  its answer arrives later - into the row of that call, which is
-;                  dropped then. The next call waits for its own answer, so a late
-;                  answer can never be mistaken for the result of another script.
+;                  throws yields "null". If a call times out, the script still runs;
+;                  its answer arrives later and reaches nobody. The next call waits for
+;                  its own answer, so a late answer can never be mistaken for the result
+;                  of another script. _WebView2_ScriptQueuePending counts the request as
+;                  open until its answer has arrived.
 ;                  A result is cut at 16 777 216 characters. A result that holds an
 ;                  unpaired surrogate never arrives; the call ends with error 4.
 ; ===============================================================================================================================
@@ -76,12 +77,13 @@ EndFunc   ; ==> _WebView2_ExecuteScript
 ;                  |4 - $fCallback is neither 0 nor a function
 ; Author ........: Ralle1976
 ; Remarks .......: The script is handed to the WebView2 and the function returns at once.
-;                  The answer arrives when the UDF pumps messages the next time - in a
-;                  call of _WebView2_ExecuteScript, _WebView2_WaitForNavigation or any
-;                  other function that waits. The callback runs on the UI thread inside
-;                  the completion handler: keep it short and do not call WebView2
-;                  functions inside it. Without a callback the answer is dropped as
-;                  soon as it arrives.
+;                  The answer arrives without the script doing anything: AutoIt
+;                  dispatches the messages in Sleep and between its statements. It does
+;                  not arrive while the script stays inside a native call, and not for
+;                  a control that closes before the answer. The callback runs on the UI
+;                  thread inside the completion handler: keep it short and do not call
+;                  WebView2 functions inside it. Without a callback the answer is
+;                  dropped as soon as it arrives.
 ; ===============================================================================================================================
 Func _WebView2_ExecuteScriptAsync($pWebView2, $sScript, $fCallback = 0)
     ; 0 means "no callback". A name, a reference and everything else has to pass the
@@ -90,7 +92,7 @@ Func _WebView2_ExecuteScriptAsync($pWebView2, $sScript, $fCallback = 0)
     Local $bNoCallback = IsNumber($fCallback) And $fCallback = 0
     If Not $bNoCallback And Not _WV2EV_IsCallback($fCallback) Then Return SetError(4, 0, False)
 
-    Local $iId = _WV2EXE_Start($pWebView2, $sScript, $fCallback)
+    Local $iId = _WV2EXE_Start($pWebView2, $sScript, $fCallback, Not $bNoCallback)
     If @error Then Return SetError(@error, @extended, False)
 
     Return True
@@ -99,18 +101,20 @@ EndFunc   ; ==> _WebView2_ExecuteScriptAsync
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _WV2EXE_Start
 ; Description ...: Internal: open a request, hand the script to the WebView2 and return before it runs
-; Syntax ........: _WV2EXE_Start($pWebView2, $sScript, $fCallback)
+; Syntax ........: _WV2EXE_Start($pWebView2, $sScript, $fCallback [, $bRead = True])
+; Parameters ....: $bRead - [optional] False when nobody reads the answer
 ; Return values .: Success - the number of the request in the queue and sets @error = 0
 ;                  Failure - 0 and sets @error: 1 no WebView2, 2 no handler, 3 ExecuteScript failed
 ; ===============================================================================================================================
-Func _WV2EXE_Start($pWebView2, $sScript, $fCallback)
+Func _WV2EXE_Start($pWebView2, $sScript, $fCallback, $bRead = True)
     ; Handle array input
     $pWebView2 = __WV2_ArrayElement($pWebView2, 2)
     If $pWebView2 = 0 Then Return SetError(1, 0, 0)
 
     ; One request and one handler object per call: the answer of this script can only
-    ; reach this request
-    Local $iId = _WV2SQ_New($fCallback)
+    ; reach this request. The request carries the WebView2, so that closing that one
+    ; is told apart from closing another.
+    Local $iId = _WV2SQ_New($fCallback, $pWebView2, $bRead)
     If @error Then Return SetError(2, 0, 0)
 
     ; Get VTable
