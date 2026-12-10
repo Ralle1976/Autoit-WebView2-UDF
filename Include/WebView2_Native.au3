@@ -17,6 +17,7 @@
 #include "WebView2_FrameNavigation.au3"
 #include "WebView2_NewWindow.au3"
 #include "WebView2_Events.au3"
+#include "WebView2_WebMessage.au3"
 
 ; #INDEX# =======================================================================================================================
 ; Title .........: WebView2_Native
@@ -1047,10 +1048,10 @@ EndFunc   ; ==> _WebView2_Close
 ;                  JavaScript (window.chrome.webview.postMessage)
 ; Syntax ........: _WebView2_SetMessageCallback($pWebView2, $vCallback)
 ; Parameters ....: $pWebView2 - Pointer to ICoreWebView2 or array from _WebView2_Create
-;                  $vCallback - The callback: Func($sMessage), as the name of the function
-;                               or a reference to it. The message is the string the page
-;                               posted, or the JSON form for JSON posts. False or "" removes
-;                               the callback.
+;                  $vCallback - Func($sMessage, $sSource), as a function name or a reference.
+;                               The message is the string the page posted, or the JSON form for
+;                               JSON posts; the source is the address of the document that sent
+;                               it. One parameter still runs. False or "" removes the callback.
 ; Return values .: Success - True
 ;                  Failure - False and sets @error:
 ;                            1 - Invalid input (no WebView2, or no defined function)

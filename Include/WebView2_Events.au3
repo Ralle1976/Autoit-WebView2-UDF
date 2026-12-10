@@ -11,10 +11,11 @@
 ; Author(s) .....: Ralle1976
 ; ===============================================================================================================================
 ;
-; The NavigationCompleted and WebMessageReceived handlers of this UDF are one
-; object per process. Every instance that needs an event registers that same
-; object, and the runtime calls it once per registration. An instance that is
-; registered twice reports one navigation or one message twice.
+; The NavigationCompleted handler of this UDF and the WebMessageReceived handler
+; of WebView2_WebMessage.au3 are one object per process. Every instance that needs
+; an event registers that same object, and the runtime calls it once per
+; registration. An instance that is registered twice reports one navigation or one
+; message twice.
 ;
 ; The handlers tell the instances apart by the sender the event names, and the
 ; table below is what is kept per instance: the events registered on it, the
@@ -23,7 +24,9 @@
 ; the closed instance, so a pointer the runtime hands out again starts clean.
 ; WebView2_Dialog.au3 keeps its ScriptDialogOpening event in the same table,
 ; WebView2_NewWindow.au3 its NewWindowRequested and WebView2_Navigation.au3 its
-; NavigationStarting.
+; NavigationStarting. The WebMessageReceived handler of WebView2_WebMessage.au3
+; keeps the messages of an instance in this table and calls the message callback
+; that stands here.
 ;
 ; Still one per process: the dialog policy of WebView2_Dialog.au3, the script
 ; and the capture handler. The state of a creation that is in progress is one
@@ -274,40 +277,10 @@ Func _WebView2_EnsureNavigationEvent($pWebView2)
 EndFunc   ; ==> _WebView2_EnsureNavigationEvent
 
 ; ===============================================================================================================================
-; Internal: register the shared WebMessageReceived event handler once per WebView2 instance
-; ===============================================================================================================================
-Func _WebView2_EnsureWebMessageEvent($pWebView2)
-    ; Already registered on this instance (a second add_ would fire the event twice)
-    If _WV2EV_Has($pWebView2, $WV2_EVENT_MESSAGE) Then Return True
-
-    Local $pHandler = _WV2CB_CreateWebMessageReceivedHandler()
-    If $pHandler = 0 Then Return SetError(2, 0, False)
-
-    ; Get VTable
-    Local $tVTable = DllStructCreate("ptr", $pWebView2)
-    Local $pVTable = DllStructGetData($tVTable, 1)
-    Local $tMethods = DllStructCreate("ptr[61]", $pVTable)
-
-    ; add_WebMessageReceived is at index 34
-    Local $pAddHandler = DllStructGetData($tMethods, 1, 35)
-
-    ; Call add_WebMessageReceived(handler, token*)
-    Local $tToken = DllStructCreate("int64")
-    Local $aResult = DllCallAddress("long", $pAddHandler, "ptr", $pWebView2, "ptr", $pHandler, "struct*", $tToken)
-    ; DllCall answers no array when it fails, so @error is read before the result is
-    Local $iCallError = @error
-    If $iCallError Then Return SetError(3, $iCallError, False)
-    If $aResult[0] <> $WV2_S_OK Then Return SetError(3, $aResult[0], False)
-
-    _WV2EV_Add($pWebView2, $WV2_EVENT_MESSAGE)
-    Return True
-EndFunc   ; ==> _WebView2_EnsureWebMessageEvent
-
-; ===============================================================================================================================
-; The shared handlers: AutoIt callbacks behind a COM vtable, no WebView2Helper.dll
+; The shared handler: an AutoIt callback behind a COM vtable, no WebView2Helper.dll
 ; ===============================================================================================================================
 
-; The handler objects, one per process. The globals must live as long as the
+; The handler object, one per process. The globals must live as long as the
 ; process: WebView2 keeps calling into them.
 Global $__g_hWV2_CB_NavComplete_QI = 0
 Global $__g_hWV2_CB_NavComplete_AddRef = 0
@@ -315,13 +288,6 @@ Global $__g_hWV2_CB_NavComplete_Release = 0
 Global $__g_hWV2_CB_NavComplete_Invoke = 0
 Global $__g_tWV2_VT_NavCompleteHandler = 0
 Global $__g_tWV2_NavCompleteHandler = 0
-
-Global $__g_hWV2_CB_WebMsg_QI = 0
-Global $__g_hWV2_CB_WebMsg_AddRef = 0
-Global $__g_hWV2_CB_WebMsg_Release = 0
-Global $__g_hWV2_CB_WebMsg_Invoke = 0
-Global $__g_tWV2_VT_WebMsgHandler = 0
-Global $__g_tWV2_WebMsgHandler = 0
 
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: __WV2CB_NavigationCompleted_Invoke
@@ -398,101 +364,6 @@ Func _WV2CB_CreateNavigationCompletedHandler()
     ConsoleWrite("[WebView2] Created NavigationCompleted handler at: " & DllStructGetPtr($__g_tWV2_NavCompleteHandler) & @CRLF)
     Return DllStructGetPtr($__g_tWV2_NavCompleteHandler)
 EndFunc   ; ==> _WV2CB_CreateNavigationCompletedHandler
-
-; #FUNCTION# ====================================================================================================================
-; Name ..........: __WV2CB_WebMessageReceived_Invoke
-; Description ...: Internal Invoke for the ICoreWebView2WebMessageReceivedEventHandler
-;                   - reads the message from the event args: the string the page posted via
-;                    window.chrome.webview.postMessage, or its JSON form for JSON posts
-;                   - stores it as $__g_sWV2_LastWebMessage and queues it for the instance
-;                    that posted it, for _WebView2_PollWebMessage (bounded FIFO, oldest
-;                    dropped when full)
-;                   - calls the callback the instance got from _WebView2_SetMessageCallback
-; Remarks .......: Invoke(self, sender, args). The sender is the ICoreWebView2 whose page
-;                  posted, on x64 a 64-bit pointer: it must be declared as ptr.
-; ===============================================================================================================================
-Func __WV2CB_WebMessageReceived_Invoke($pSelf, $pSender, $pArgs)
-    ; An instance closed between posting and this event has no queue left
-    Local $iRow = _WV2EV_Row($pSender)
-    If $iRow < 0 Then Return $WV2_S_OK
-
-    Local $sMessage = ""
-    If $pArgs <> 0 Then
-        Local $tArgsVTable = DllStructCreate("ptr", $pArgs)
-        Local $pArgsVTable = DllStructGetData($tArgsVTable, 1)
-        Local $tArgsMethods = DllStructCreate("ptr[6]", $pArgsVTable)
-
-        ; TryGetWebMessageAsString is at index 5
-        Local $pTryString = DllStructGetData($tArgsMethods, 1, 6)
-        Local $aString = DllCallAddress("long", $pTryString, "ptr", $pArgs, "ptr*", 0)
-        If Not @error And $aString[0] = $WV2_S_OK And $aString[2] <> 0 Then
-            $sMessage = _WV2COM_PtrToWStr($aString[2])
-            _WV2COM_CoTaskMemFree($aString[2])
-        Else
-            ; get_WebMessageAsJson is at index 4
-            Local $pGetJson = DllStructGetData($tArgsMethods, 1, 5)
-            Local $aJson = DllCallAddress("long", $pGetJson, "ptr", $pArgs, "ptr*", 0)
-            If Not @error And $aJson[0] = $WV2_S_OK And $aJson[2] <> 0 Then
-                $sMessage = _WV2COM_PtrToWStr($aJson[2])
-                _WV2COM_CoTaskMemFree($aJson[2])
-            EndIf
-        EndIf
-    EndIf
-
-    $__g_sWV2_LastWebMessage = $sMessage
-
-    ; Bounded FIFO of the instance: when full, drop the oldest so a high-rate
-    ; stream cannot grow the queue without limit
-    If $__g_aWV2EV_Table[$iRow][$WV2EV_COL_MESSAGE_COUNT] >= $WV2EV_MESSAGE_SLOTS Then _WV2EV_ShiftMessages($iRow)
-    $__g_aWV2EV_Table[$iRow][$WV2EV_COL_MESSAGES + $__g_aWV2EV_Table[$iRow][$WV2EV_COL_MESSAGE_COUNT]] = $sMessage
-    $__g_aWV2EV_Table[$iRow][$WV2EV_COL_MESSAGE_COUNT] += 1
-
-    Local $vCallback = $__g_aWV2EV_Table[$iRow][$WV2EV_COL_ON_MESSAGE]
-    If $vCallback <> "" Then _WV2RE_Call($vCallback, 1, $sMessage)
-    Return $WV2_S_OK
-EndFunc   ; ==> __WV2CB_WebMessageReceived_Invoke
-
-; #FUNCTION# ====================================================================================================================
-; Name ..........: _WV2CB_CreateWebMessageReceivedHandler
-; Description ...: Create the ICoreWebView2WebMessageReceivedEventHandler (AutoIt-native,
-;                  no WebView2Helper.dll required - same technique as the navigation handler)
-; Return values .: Success - Pointer to handler object
-;                  Failure - 0 and sets @error
-; Remarks .......: The handler stays alive for the process lifetime because WebView2 keeps a
-;                  reference after add_WebMessageReceived.
-; ===============================================================================================================================
-Func _WV2CB_CreateWebMessageReceivedHandler()
-    ; Return existing handler if already created (reuse to avoid memory leaks)
-    If IsDllStruct($__g_tWV2_WebMsgHandler) Then
-        Local $pExisting = DllStructGetPtr($__g_tWV2_WebMsgHandler)
-        If $pExisting <> 0 Then
-            Return $pExisting
-        EndIf
-    EndIf
-
-    ; Register callbacks - store in GLOBAL variables so they persist!
-    $__g_hWV2_CB_WebMsg_QI = DllCallbackRegister("__WV2CB_QueryInterface", "long", "ptr;ptr;ptr*")
-    $__g_hWV2_CB_WebMsg_AddRef = DllCallbackRegister("__WV2CB_AddRef", "ulong", "ptr")
-    $__g_hWV2_CB_WebMsg_Release = DllCallbackRegister("__WV2CB_Release", "ulong", "ptr")
-    $__g_hWV2_CB_WebMsg_Invoke = DllCallbackRegister("__WV2CB_WebMessageReceived_Invoke", "long", "ptr;ptr;ptr")
-
-    If @error Then
-        ConsoleWrite("[WebView2] ERROR: Failed to register WebMessageReceived callbacks!" & @CRLF)
-        Return SetError(1, 0, 0)
-    EndIf
-
-    $__g_tWV2_VT_WebMsgHandler = DllStructCreate("ptr[4]")
-    DllStructSetData($__g_tWV2_VT_WebMsgHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_WebMsg_QI), 1)
-    DllStructSetData($__g_tWV2_VT_WebMsgHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_WebMsg_AddRef), 2)
-    DllStructSetData($__g_tWV2_VT_WebMsgHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_WebMsg_Release), 3)
-    DllStructSetData($__g_tWV2_VT_WebMsgHandler, 1, DllCallbackGetPtr($__g_hWV2_CB_WebMsg_Invoke), 4)
-
-    $__g_tWV2_WebMsgHandler = DllStructCreate("ptr")
-    DllStructSetData($__g_tWV2_WebMsgHandler, 1, DllStructGetPtr($__g_tWV2_VT_WebMsgHandler))
-
-    ConsoleWrite("[WebView2] Created WebMessageReceived handler at: " & DllStructGetPtr($__g_tWV2_WebMsgHandler) & @CRLF)
-    Return DllStructGetPtr($__g_tWV2_WebMsgHandler)
-EndFunc   ; ==> _WV2CB_CreateWebMessageReceivedHandler
 
 ; ===============================================================================================================================
 ; End of WebView2_Events.au3
