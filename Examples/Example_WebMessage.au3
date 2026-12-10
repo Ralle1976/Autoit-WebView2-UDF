@@ -1,6 +1,7 @@
 #include-once
 #include <GUIConstantsEx.au3>
 #include "..\Include\WebView2_Native.au3"
+#include "includes\WebMessage_Proof.au3"
 
 ; #EXAMPLE# =====================================================================================================================
 ; Title .........: WebMessage Example
@@ -8,15 +9,17 @@
 ; Description ...: Receives values from JavaScript (window.chrome.webview.postMessage)
 ;                  in AutoIt - as a pushed callback and as a polled queue. The demo page
 ;                  streams {type:'telemetry', speed, dist} every 100 ms, so the labels in
-;                  the GUI update live.
+;                  the GUI update live. The callback gets the message and the source of
+;                  the document that sent it.
 ; Author ........: Ralle1976
 ; ===============================================================================================================================
 
 ; ===============================================================================================================================
 ; Run with the /proof switch (AutoIt3.exe Example_WebMessage.au3 /proof) to get a self
-; verifying run: the window closes after 12 s and the exit code is 0 when both receive
-; paths (callback and poll) delivered messages, 1 otherwise. ConsoleWrite reports the
-; message counts.
+; verifying run: after 12 s the console reports how many messages the two receive paths
+; (callback and poll) delivered and whether every message named the source of the page.
+; Then the frames page in includes\WebMessage_Proof.au3 shows what a post from a frame
+; reaches. The exit code is the number of failed checks.
 ; ===============================================================================================================================
 
 ; /proof runs the example without a person: nothing may wait for a click
@@ -40,6 +43,7 @@ EndIf
 Global $g_iCbCount = 0      ; messages received through the callback mode
 Global $g_iPollCount = 0    ; messages received through the poll mode
 Global $g_sLastPollMsg = ""
+Global $g_iSourceCount = 0  ; messages whose source is the address of the demo page
 
 Global $g_hMainGUI = GUICreate("WebView2 WebMessage Example - Ralle1976", 760, 560)
 Global $g_idBtnSendString = GUICtrlCreateButton("Send string message", 10, 10, 130, 28)
@@ -124,8 +128,10 @@ Exit 0
 ; ===============================================================================================================================
 ; Callback mode: called for every message the page posts, on the UI thread.
 ; ===============================================================================================================================
-Func _OnWebMessage($sMessage)
+Func _OnWebMessage($sMessage, $sSource)
     $g_iCbCount += 1
+    ; A page set with NavigateToString reports the source about:blank
+    If $sSource = "about:blank" Then $g_iSourceCount += 1
     GUICtrlSetData($g_idLblCallback, "[" & $g_iCbCount & " received] " & StringLeft($sMessage, 90))
 
     ; Telemetry posts arrive as JSON ({type:'telemetry',speed:..,dist:..}) - pull the
@@ -137,22 +143,34 @@ Func _OnWebMessage($sMessage)
             GUICtrlSetData($g_idLblStatus, "speed=" & $aSpeed[0] & "  dist=" & $aDist[0] & "  (from JavaScript, 100 ms stream)")
     ElseIf StringLeft($sMessage, 1) <> '{' Then
         ConsoleWrite("[Example_WebMessage] string message: " & $sMessage & @CRLF)
-        GUICtrlSetData($g_idLblStatus, "String message received: " & StringLeft($sMessage, 80))
+        GUICtrlSetData($g_idLblStatus, "String message received: " & StringLeft($sMessage, 80) & "  (source " & $sSource & ")")
     EndIf
 EndFunc
 
 ; ===============================================================================================================================
-; Proof helper: closes the window after 12 s and reports the receive counts.
+; Proof helper: after 12 s it reports the receive counts of the demo page, the source of
+; the messages and what the frames page delivers, then ends the run.
 ; ===============================================================================================================================
 Func _ProofClose()
     AdlibUnregister("_ProofClose")
     ConsoleWrite("PROOF: callback=" & $g_iCbCount & " poll=" & $g_iPollCount & " last_poll=" & $g_sLastPollMsg & @CRLF)
-    If $g_iCbCount > 0 And $g_iPollCount > 0 Then
-        Exit 0
+    $g_sProofSink = "_Console"
+    _ProofFact("the callback and the poll delivered messages", $g_iCbCount > 0 And $g_iPollCount > 0, _
+            "callback=" & $g_iCbCount & " poll=" & $g_iPollCount)
+    _ProofFact("every message names the source about:blank, the address of a page set with NavigateToString", _
+            $g_iCbCount > 0 And $g_iSourceCount = $g_iCbCount, $g_iSourceCount & " of " & $g_iCbCount)
+    _WebMessage_ProofFrames($g_aWebView2)
+    If $g_iProofFailed = 0 Then
+        ConsoleWrite("RESULT: ALL CHECKS PASSED" & @CRLF)
     Else
-        Exit 1
+        ConsoleWrite("RESULT: " & $g_iProofFailed & " CHECK(S) FAILED" & @CRLF)
     EndIf
+    Exit $g_iProofFailed
 EndFunc
+
+Func _Console($sLine)
+    ConsoleWrite($sLine & @CRLF)
+EndFunc   ; ==> _Console
 
 ; ===============================================================================================================================
 ; Demo page: streams telemetry JSON every 100 ms and can send a one-shot string / JSON
