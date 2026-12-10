@@ -13,6 +13,11 @@
 ; It uses WebView2Helper.dll for proper COM callback support and
 ; communicates via Windows messages.
 ;
+; The DLL is used only when it answers WV2Helper_GetHandlerResult: a wait in
+; WebView2_Notify.au3 takes the answer of the runtime from the handler the DLL
+; made for that creation, never out of a window message. A DLL older than that
+; is not used, and the handlers of AutoIt take over.
+;
 ; The completed handlers for creating the environment and the controller live in
 ; WebView2_CreateHandlers.au3, the navigation and web message handlers in
 ; WebView2_Events.au3, the handler of a script in WebView2_ScriptQueue.au3.
@@ -35,6 +40,10 @@ Global $__g_pWV2_PendingEnvironment = 0
 Global $__g_iWV2_EnvironmentResult = 0  ; HRESULT the environment handler reported
 Global $__g_pWV2_PendingController = 0
 Global $__g_iWV2_ControllerResult = 0   ; HRESULT the controller handler reported
+; The handlers the helper DLL made for the creation that runs; 0 when the
+; handlers of AutoIt take over and report through the globals above
+Global $__g_pWV2_EnvironmentHandler = 0
+Global $__g_pWV2_ControllerHandler = 0
 Global $__g_pWV2_PendingWebView2 = 0
 Global $__g_iWV2_CaptureResult = 0
 Global $__g_sWV2_LastWebMessage = ""
@@ -50,7 +59,8 @@ Global $__g_bWV2_CaptureComplete = False
 Global $__g_fWV2_OnEnvironmentCreated = 0
 Global $__g_fWV2_OnControllerCreated = 0
 
-; Window message IDs (must match WebView2Helper.c)
+; Window message IDs (must match WebView2Helper.c). The two of a creation only
+; wake a wait: any process can post them, so the UDF reads nothing out of them
 Global Const $WM_WV2_ENVIRONMENT_CREATED = 0x8000 + 100  ; WM_APP + 100
 Global Const $WM_WV2_CONTROLLER_CREATED = 0x8000 + 101
 Global Const $WM_WV2_NAVIGATION_COMPLETED = 0x8000 + 102
@@ -105,12 +115,23 @@ Func _WV2CB_LoadHelperDll($sPath = "")
 
     ; Try each path. The handle is kept only when DllOpen succeeded: DllOpen answers
     ; -1 for a file that is there but is no DLL for this architecture
+    Local $iTooOld = 0
     For $i = 0 To UBound($aPaths) - 1
         If $aPaths[$i] = "" Then ContinueLoop
         If FileExists($aPaths[$i]) Then
             Local $hDll = DllOpen($aPaths[$i])
             If $hDll > 0 Then
                 $__g_hWV2_HelperDll = $hDll
+                ; A DLL older than this UDF lacks the export (DllCall answers error 3)
+                ; and is not used: the waits depend on it
+                DllCall($__g_hWV2_HelperDll, "bool", "WV2Helper_GetHandlerResult", "ptr", 0, "long*", 0, "ptr*", 0, "ptr*", 0)
+                If @error Then
+                    $__g_hWV2_HelperDll = 0
+                    DllClose($hDll)
+                    $iTooOld += 1
+                    ConsoleWrite("[WebView2] Warning: " & $aPaths[$i] & " is older than this UDF, the handlers of AutoIt take over" & @CRLF)
+                    ContinueLoop
+                EndIf
                 $__g_sWV2_HelperPath = $aPaths[$i]
                 ConsoleWrite("[WebView2] Loaded Helper DLL: " & $aPaths[$i] & " (AutoIt " & (@AutoItX64 ? "x64" : "x86") & ")" & @CRLF)
                 Return $hDll
@@ -119,7 +140,8 @@ Func _WV2CB_LoadHelperDll($sPath = "")
         EndIf
     Next
 
-    ConsoleWrite("[WebView2] Warning: WebView2Helper.dll not found for " & (@AutoItX64 ? "x64" : "x86") & " architecture!" & @CRLF)
+    ConsoleWrite("[WebView2] Warning: WebView2Helper.dll not found for " & (@AutoItX64 ? "x64" : "x86") & " architecture!" & _
+            ($iTooOld > 0 ? " The one that is there is older than this UDF." : "") & @CRLF)
     Return SetError(1, 0, 0)
 EndFunc
 
@@ -138,121 +160,8 @@ Func _WV2CB_IsHelperAvailable()
 EndFunc
 
 ; ===============================================================================================================================
-; Handler Creation Functions - Using Helper DLL
-; ===============================================================================================
-
-
-
-; ===============================================================================================================================
 ; Wait Functions
 ; ===============================================================================================================================
-
-; #FUNCTION# ====================================================================================================================
-; Name ..........: _WV2CB_WaitForEnvironment
-; Description ...: Wait for environment creation to complete (message-based)
-; Syntax ........: _WV2CB_WaitForEnvironment([$iTimeout = 10000])
-; Parameters ....: $iTimeout - [optional] Timeout in milliseconds. Default is 10000.
-; Return values .: Success - Pointer to ICoreWebView2Environment
-;                  Failure - 0 and sets @error (1 = timeout, 2 = the runtime refused the
-;                            creation, @extended = the HRESULT it refused with)
-; Author ........: Ralle1976
-; ===============================================================================================================================
-Func _WV2CB_WaitForEnvironment($iTimeout = 10000)
-    Local $hTimer = TimerInit()
-    Local $tMSG = DllStructCreate("hwnd hWnd;uint message;wparam wParam;lparam lParam;dword time;int pt[2]")
-
-    While Not $__g_bWV2_EnvironmentReady And $__g_pWV2_PendingEnvironment = 0
-        ; Pump Windows messages
-        While _WV2CB_PeekMessage($tMSG, 0, 0, 0, 1)
-            ; Check for our message
-            Local $uMsg = DllStructGetData($tMSG, "message")
-            If $uMsg = $WM_WV2_ENVIRONMENT_CREATED Then
-                $__g_bWV2_EnvironmentReady = True
-                $__g_iWV2_EnvironmentResult = _WV2CB_MessageResult($tMSG)
-                If $__g_iWV2_EnvironmentResult = 0 Then $__g_pWV2_PendingEnvironment = DllStructGetData($tMSG, "lParam")
-            EndIf
-
-            _WV2CB_TranslateMessage($tMSG)
-            _WV2CB_DispatchMessage($tMSG)
-        WEnd
-
-        ; Also check helper DLL directly (in case message was missed)
-        If $__g_hWV2_HelperDll <> 0 And $__g_pWV2_PendingEnvironment = 0 Then
-            Local $aResult = DllCall($__g_hWV2_HelperDll, "ptr", "WV2Helper_GetEnvironment")
-            If Not @error And $aResult[0] <> 0 Then
-                $__g_pWV2_PendingEnvironment = $aResult[0]
-                $__g_bWV2_EnvironmentReady = True
-                ConsoleWrite("[WebView2] Environment from helper: " & $aResult[0] & @CRLF)
-            EndIf
-        EndIf
-
-        Sleep(10)
-        If TimerDiff($hTimer) > $iTimeout Then
-            Return SetError(1, 0, 0)
-        EndIf
-    WEnd
-
-    ; The handler reports a refusal without an environment
-    If $__g_pWV2_PendingEnvironment = 0 Then Return SetError(2, $__g_iWV2_EnvironmentResult, 0)
-    Return $__g_pWV2_PendingEnvironment
-EndFunc
-
-; #FUNCTION# ====================================================================================================================
-; Name ..........: _WV2CB_WaitForController
-; Description ...: Wait for controller creation to complete (message-based)
-; Syntax ........: _WV2CB_WaitForController([$iTimeout = 10000])
-; Parameters ....: $iTimeout - [optional] Timeout in milliseconds. Default is 10000.
-; Return values .: Success - Pointer to ICoreWebView2Controller
-;                  Failure - 0 and sets @error (1 = timeout, 2 = the runtime refused the
-;                            creation, @extended = the HRESULT it refused with)
-; Author ........: Ralle1976
-; ===============================================================================================================================
-Func _WV2CB_WaitForController($iTimeout = 10000)
-    Local $hTimer = TimerInit()
-    Local $tMSG = DllStructCreate("hwnd hWnd;uint message;wparam wParam;lparam lParam;dword time;int pt[2]")
-
-    While Not $__g_bWV2_ControllerReady And $__g_pWV2_PendingController = 0
-        ; Pump Windows messages
-        While _WV2CB_PeekMessage($tMSG, 0, 0, 0, 1)
-            ; Check for our message
-            Local $uMsg = DllStructGetData($tMSG, "message")
-            If $uMsg = $WM_WV2_CONTROLLER_CREATED Then
-                $__g_bWV2_ControllerReady = True
-                $__g_iWV2_ControllerResult = _WV2CB_MessageResult($tMSG)
-                If $__g_iWV2_ControllerResult = 0 Then $__g_pWV2_PendingController = DllStructGetData($tMSG, "lParam")
-            EndIf
-
-            _WV2CB_TranslateMessage($tMSG)
-            _WV2CB_DispatchMessage($tMSG)
-        WEnd
-
-        ; Also check helper DLL directly (in case message was missed)
-        If $__g_hWV2_HelperDll <> 0 And $__g_pWV2_PendingController = 0 Then
-            Local $aResult = DllCall($__g_hWV2_HelperDll, "ptr", "WV2Helper_GetController")
-            If Not @error And $aResult[0] <> 0 Then
-                $__g_pWV2_PendingController = $aResult[0]
-                $__g_bWV2_ControllerReady = True
-                ConsoleWrite("[WebView2] Controller from helper: " & $aResult[0] & @CRLF)
-
-                ; Also get the WebView2 interface
-                $aResult = DllCall($__g_hWV2_HelperDll, "ptr", "WV2Helper_GetWebView2")
-                If Not @error And $aResult[0] <> 0 Then
-                    $__g_pWV2_PendingWebView2 = $aResult[0]
-                    ConsoleWrite("[WebView2] WebView2 from helper: " & $aResult[0] & @CRLF)
-                EndIf
-            EndIf
-        EndIf
-
-        Sleep(10)
-        If TimerDiff($hTimer) > $iTimeout Then
-            Return SetError(1, 0, 0)
-        EndIf
-    WEnd
-
-    ; The handler reports a refusal without a controller
-    If $__g_pWV2_PendingController = 0 Then Return SetError(2, $__g_iWV2_ControllerResult, 0)
-    Return $__g_pWV2_PendingController
-EndFunc
 
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _WV2CB_WaitForCapture
@@ -317,22 +226,6 @@ EndFunc
 Func _WV2CB_DispatchMessage(ByRef $tMSG)
     DllCall("user32.dll", "lresult", "DispatchMessageW", "struct*", $tMSG)
 EndFunc
-
-Func _WV2CB_MessageResult(ByRef $tMSG)
-    Return _WV2CB_SignedResult(DllStructGetData($tMSG, "wParam"))
-EndFunc
-
-; #FUNCTION# ====================================================================================================================
-; Name ..........: _WV2CB_SignedResult
-; Description ...: An HRESULT the helper reports as WPARAM, in the form _WebView2_Create answers it
-; Remarks .......: The helper posts the HRESULT as an unsigned value on x86.
-;                  DllCall answers an HRESULT signed, and that is the form
-;                  _WebView2_Create reports.
-; ===============================================================================================================================
-Func _WV2CB_SignedResult($iResult)
-    If $iResult > 2147483647 And $iResult <= 4294967295 Then $iResult -= 4294967296
-    Return $iResult
-EndFunc   ; ==> _WV2CB_SignedResult
 
 ; #FUNCTION# ====================================================================================================================
 ; Name ..........: _WV2CB_Initialize

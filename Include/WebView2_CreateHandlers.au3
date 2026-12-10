@@ -14,10 +14,11 @@
 ; _WebView2_Create passes the loader a completed handler for the environment and
 ; one for the controller. Without the DLL both exist once per process.
 ;
-; With WebView2Helper.dll the handler is made by the DLL and reports through a
-; window message that WebView2_Callbacks.au3 waits for; the message goes to the
-; window of WebView2_Notify.au3. Without the DLL the handlers below take over:
-; an AutoIt callback behind a COM vtable.
+; With WebView2Helper.dll the handler is made by the DLL: it keeps what the
+; runtime handed it, and the wait in WebView2_Notify.au3 asks the DLL for it.
+; The window message the DLL posts only wakes the wait; any process can post
+; it. Without the DLL the handlers below take over: an AutoIt callback behind a
+; COM vtable, and the wait reads the globals.
 ;
 ; The loader releases the environment and the controller it hands to a completed
 ; handler as soon as the handler returns. The UDF keeps both for the lifetime of
@@ -57,6 +58,7 @@ Func _WV2CB_CreateEnvironmentHandler($hNotifyWnd = 0)
         Local $aResult = DllCall($__g_hWV2_HelperDll, "ptr", "WV2Helper_CreateEnvironmentHandler", "hwnd", $hNotifyWnd)
         If Not @error And $aResult[0] <> 0 Then
             ConsoleWrite("[WebView2] Helper Environment handler created: " & $aResult[0] & @CRLF)
+            $__g_pWV2_EnvironmentHandler = $aResult[0]
             Return $aResult[0]
         EndIf
         ConsoleWrite("[WebView2] Helper DLL failed, falling back to AutoIt" & @CRLF)
@@ -64,6 +66,7 @@ Func _WV2CB_CreateEnvironmentHandler($hNotifyWnd = 0)
 
     ; Fallback to AutoIt callback
     ConsoleWrite("[WebView2] Using AutoIt callback for Environment handler" & @CRLF)
+    $__g_pWV2_EnvironmentHandler = 0
     Return _WV2CB_CreateEnvironmentHandler_AutoIt()
 EndFunc
 
@@ -94,6 +97,7 @@ Func _WV2CB_CreateControllerHandler($hNotifyWnd = 0)
         Local $aResult = DllCall($__g_hWV2_HelperDll, "ptr", "WV2Helper_CreateControllerHandler", "hwnd", $hNotifyWnd)
         If Not @error And $aResult[0] <> 0 Then
             ConsoleWrite("[WebView2] Helper Controller handler created: " & $aResult[0] & @CRLF)
+            $__g_pWV2_ControllerHandler = $aResult[0]
             Return $aResult[0]
         EndIf
         ConsoleWrite("[WebView2] Helper DLL failed, falling back to AutoIt" & @CRLF)
@@ -101,6 +105,7 @@ Func _WV2CB_CreateControllerHandler($hNotifyWnd = 0)
 
     ; Fallback to AutoIt callback
     ConsoleWrite("[WebView2] Using AutoIt callback for Controller handler" & @CRLF)
+    $__g_pWV2_ControllerHandler = 0
     Return _WV2CB_CreateControllerHandler_AutoIt()
 EndFunc
 
@@ -120,6 +125,8 @@ Func _WV2CB_ResetCreationState()
     $__g_bWV2_ControllerReady = False
     $__g_iWV2_EnvironmentResult = 0
     $__g_iWV2_ControllerResult = 0
+    $__g_pWV2_EnvironmentHandler = 0
+    $__g_pWV2_ControllerHandler = 0
 EndFunc   ; ==> _WV2CB_ResetCreationState
 
 ; #FUNCTION# ====================================================================================================================
@@ -129,8 +136,10 @@ EndFunc   ; ==> _WV2CB_ResetCreationState
 ;                  for a controller is a late answer of an earlier creation, delivered
 ;                  while the environment of this one was created. Taken for the answer
 ;                  of this creation, it ended the wait at once with the old result.
-;                  What the helper DLL keeps itself is not put away by this, and an
-;                  answer that arrives after the call is not told apart either.
+;                  It matters for the handlers of AutoIt only, which exist once per
+;                  process: the helper DLL keeps the answer per handler, and an
+;                  answer of another creation does not reach this one. The handler
+;                  of the creation that runs was made before, and stays.
 ; ===============================================================================================================================
 Func _WV2CB_FenceControllerState()
     $__g_bWV2_ControllerReady = False
