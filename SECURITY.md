@@ -161,3 +161,16 @@ as SQL literals by `SQLiteManager`'s import/dump code.
   existed before the call has no event that knows it, so a callback policy cancels it and
   the UDF writes one console line per instance. A callback with three parameters is called
   without the name and decides the same way.
+* A message that `window.chrome.webview.postMessage()` sends reaches the callback from
+  the top-level document alone (measured on Runtime 158.0.4370.61). A frame that posts
+  with its own object runs the call without an error, and nothing arrives. A frame of
+  the page's own origin can post through the object of the page, `parent.chrome.webview`:
+  the message arrives, and its source is the address of the top-level document. The
+  callback gets that source as its second argument, `Func($sMessage, $sSource)`. The
+  source names the document the control shows, not the script that ran: it cannot tell
+  a frame of the page from the page. A callback that acts on a message compares the
+  source with the address it expects and validates the message. A page set with
+  `_WebView2_NavigateToString()` reports `about:blank`; two different pages set this way
+  both reported it, so the source separates such pages from pages that came from the
+  network, not one of them from another. A callback with one parameter still runs and
+  gets the message alone.

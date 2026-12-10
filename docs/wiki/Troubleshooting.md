@@ -266,7 +266,7 @@ Solutions for common WebView2 UDF issues.
 2. **Do not wait for the page inside a callback** - start an asynchronous call and read
    the answer in its own callback:
    ```autoit
-   Func _OnWebMessage($sMessage)
+   Func _OnWebMessage($sMessage, $sSource)
        ; _WebView2_ExecuteScript($aWebView, "...") is refused here
        _WebView2_ExecuteScriptAsync($aWebView, "save(" & _WebView2_JsonQuote($sMessage) & ")", "_OnSaved")
    EndFunc
@@ -435,6 +435,41 @@ API reference for all codes.
    // At top of script, NOT inside a function
    var pendingAction = null;
    ```
+
+---
+
+### A postMessage() from a frame does not arrive
+
+**Symptoms:**
+- The top-level page's `window.chrome.webview.postMessage(...)` reaches the callback
+- The same call inside an `<iframe>` returns without an error, and nothing arrives
+
+**Cause:** only the top-level document reaches the `WebMessageReceived` event (measured
+on Runtime 158). A frame that posts with its own `window.chrome.webview` is not
+delivered.
+
+**Solutions:**
+
+1. **Let the page pass the message up** - the frame tells the page with
+   `parent.postMessage(...)`, and the page posts to AutoIt. A frame of the page's own
+   origin can also post through the object of the page itself:
+   ```javascript
+   // Inside a frame of the same origin as the page
+   parent.chrome.webview.postMessage({action: "save"});
+   ```
+   The message then arrives with the source of the page, so the callback cannot tell
+   it from a post of the page. A frame of another origin cannot reach that object.
+
+2. **Read the source in the callback** - it is the address of the top-level document,
+   the second argument of the callback:
+   ```autoit
+   Func _OnWebMessage($sMessage, $sSource)
+       If $sSource <> "https://example.com/app.html" Then Return
+   ```
+   A page set with `_WebView2_NavigateToString()` reports `about:blank`.
+
+`Examples/Example_WebMessage.au3 /proof` prints what arrived from five frames. The
+runtime does not promise this behaviour; the report shows when it changes.
 
 ---
 

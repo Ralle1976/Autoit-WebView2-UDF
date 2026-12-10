@@ -13,7 +13,8 @@ JavaScript and AutoIt communicate over two channels:
 2. **JavaScript → AutoIt:** the page posts messages with
    `window.chrome.webview.postMessage(...)`; AutoIt receives them through
    `_WebView2_SetMessageCallback()` (push) or `_WebView2_PollWebMessage()`
-   (pull). Both are AutoIt-native — no helper DLL required.
+   (pull). Both are AutoIt-native — no helper DLL required. A callback gets the
+   message and the source of the document that sent it.
 
 ```
 ┌─────────────────┐                    ┌─────────────────┐
@@ -128,8 +129,10 @@ window.chrome.webview.postMessage({action: "save", name: "Max"});
 ; Register BEFORE navigating so messages sent while the page loads are not missed
 _WebView2_SetMessageCallback($aWebView, "_OnWebMessage")
 
-Func _OnWebMessage($sMessage)
+Func _OnWebMessage($sMessage, $sSource)
     ; $sMessage is exactly what the page posted (objects arrive as JSON text)
+    ; $sSource is the address of the top-level document
+    If $sSource <> "https://example.com/app.html" Then Return   ; another page is showing
     If StringInStr($sMessage, '"save"') Then
         Local $sName = _ExtractJSONValue($sMessage, "name")
         _DoSave($sName)
@@ -141,6 +144,25 @@ The callback fires on the UI thread for every posted message; keep it short
 so the message loop stays responsive. It cannot wait for the page: a script call made
 inside it is refused (`@error = 4`, `@extended = 0x80010001` - see "No waiting inside a
 callback" above).
+
+**The source.** The second argument is the address of the top-level document that
+raised the event. It tells the callback which page the control shows, not which script
+ran. The page can change while a callback is set, so a callback that acts on the
+messages of one page compares the source with the address it expects, and validates
+the message as before. A page set with `_WebView2_NavigateToString()` reports
+`about:blank`. A callback written with one parameter, from before the source existed,
+runs as before.
+
+**Posts from a frame.** Only the top-level document reaches the callback (measured
+on Runtime 158). A frame that posts with its own `window.chrome.webview` runs the call
+without an error, and nothing arrives. A frame of the page's own origin can post
+through the object of the page, `parent.chrome.webview.postMessage(...)`; the message
+then arrives with the source of the page, so the callback cannot tell it from a post
+of the page. A frame of another origin cannot reach that object (the browser answers
+with a `SecurityError`). A page that wants the posts of its frames passes them up to
+its top-level document. The runtime does not promise any of this:
+`Examples/Example_WebMessage.au3 /proof` prints what arrived from five frames, so a
+runtime that changes it stands out.
 
 ### AutoIt Side: Pull Mode (Poll)
 
@@ -172,6 +194,7 @@ WEnd
 - `_WebView2_PollWebMessage` pumps Windows messages, so the COM event fires
   even while your script is busy in its own loop.
 - The queue holds up to 64 messages; when full, the oldest message is dropped.
+- The queue holds the message alone; the source of a message goes to a callback.
 - The queue belongs to the instance: `_WebView2_PollWebMessage($aWebView)` returns
   the messages of that control only, and so does a callback set on it.
 - Register a callback OR poll — doing both receives each message twice.

@@ -696,6 +696,10 @@ Sets an AutoIt callback registration for web messages sent from JavaScript via
 
 ```autoit
 Local $bOk = _WebView2_SetMessageCallback($aWebView, "_OnWebMessage")
+
+Func _OnWebMessage($sMessage, $sSource)
+    ConsoleWrite($sMessage & " from " & $sSource & @CRLF)
+EndFunc
 ```
 
 **Parameters:**
@@ -703,7 +707,7 @@ Local $bOk = _WebView2_SetMessageCallback($aWebView, "_OnWebMessage")
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | $aWebView | Array | WebView2 handle array |
-| $sFunction | String | Name of the AutoIt callback function; receives the message as parameter |
+| $sFunction | String | Name of the AutoIt callback function or a function reference; the callback receives the message and its source |
 
 **Return Value:**
 - `True` - Callback registered
@@ -712,6 +716,18 @@ Local $bOk = _WebView2_SetMessageCallback($aWebView, "_OnWebMessage")
 **Notes:**
 - AutoIt-native `ICoreWebView2WebMessageReceivedEventHandler` (direct vtable
   call, `add_WebMessageReceived` at index 34) — no helper DLL required
+- The callback gets `($sMessage, $sSource)`. The message is what the page posted (a
+  string verbatim, an object as its JSON text). The source is the address of the
+  top-level document that raised the event; a page set with
+  `_WebView2_NavigateToString()` reports `about:blank`
+- The source names the document the control shows, not the script that ran. A callback
+  that acts on a message compares the source with the address it expects and validates
+  the message, which is untrusted — see [SECURITY.md](../../SECURITY.md)
+- A callback with one parameter, from before the source existed, still runs
+- Only the top-level document reaches the callback (measured on Runtime 158): a frame
+  that posts with its own `window.chrome.webview` is not delivered. A frame of the
+  page's own origin can post through `parent.chrome.webview`, and its message arrives
+  with the source of the page
 - The callback belongs to the instance it is set on: a second instance gets its own
   and is called only for the messages of its own page
 - The callback is passed by name or as a function reference; `False` or `""` removes
@@ -719,7 +735,7 @@ Local $bOk = _WebView2_SetMessageCallback($aWebView, "_OnWebMessage")
 - Register the callback before navigating so early messages are not missed
 - Every message is also queued for its instance, so polling with
   `_WebView2_PollWebMessage` works without a callback — register a callback **or**
-  poll, doing both receives each message twice
+  poll, doing both receives each message twice. The queue holds the message alone
 - See the JavaScript Communication page for the full pattern
 
 ---
@@ -752,6 +768,8 @@ objects arrive as their JSON text). Sets @error:
   so the COM event fires on the UI thread without a GUI message loop
 - Incoming messages are buffered in a 64-entry FIFO queue; when the queue is
   full, the oldest message is dropped
+- The queue holds the message alone; the source of a message goes to a callback
+  (`_WebView2_SetMessageCallback`)
 - Register a callback (`_WebView2_SetMessageCallback`) OR poll — doing both
   receives each message twice
 - See [Examples/Example_WebMessage.au3](../../Examples/Example_WebMessage.au3)

@@ -52,7 +52,8 @@ Include/
     WebView2_Native.au3          ; Native COM implementation (includes the other UDF files)
     WebView2_Runtime.au3         ; Runtime detection/installation
     WebView2_Callbacks.au3       ; COM callback handlers
-    WebView2_Events.au3          ; Registers the shared navigation and message events once per instance
+    WebView2_Events.au3          ; Registers the shared navigation event once per instance
+    WebView2_WebMessage.au3      ; The message event: the queue and the callback of each instance, and the source of a message
     WebView2_CreateHandlers.au3  ; Completed handlers for creating the environment and controller
     WebView2_Notify.au3          ; The window of the helper DLL, and the waits for the end of a creation
     WebView2_UserDataFolder.au3  ; The look at the user data folder before a creation starts the runtime

@@ -143,7 +143,8 @@ WebView2-UDF/
 │   ├── WebView2_Native.au3          ; Native COM implementation
 │   ├── WebView2_Runtime.au3         ; Runtime detection/installation
 │   ├── WebView2_Callbacks.au3       ; COM callback handlers
-│   ├── WebView2_Events.au3          ; Registers the shared navigation and message events once per instance
+│   ├── WebView2_Events.au3          ; Registers the shared navigation event once per instance
+│   ├── WebView2_WebMessage.au3      ; The message event: the queue and the callback of each instance, and the source of a message
 │   ├── WebView2_CreateHandlers.au3  ; Completed handlers for creating the environment and controller
 │   ├── WebView2_Notify.au3          ; The window of the helper DLL, and the waits for the end of a creation
 │   ├── WebView2_UserDataFolder.au3  ; The look at the user data folder before a creation starts the runtime
@@ -235,7 +236,7 @@ WebView2-UDF/
     ├── Example_TwoInstances.au3    ; Two controls in one window, each with its own callbacks
     ├── Example_CapturePreview.au3
     ├── Example_ScriptInjection.au3 ; Read values from a page that never calls postMessage
-    ├── Example_WebMessage.au3
+    ├── Example_WebMessage.au3       ; Messages from JavaScript by callback and by poll, with the source of each
     ├── Example_ScriptQueue.au3      ; Script calls with and without a callback, one answer each
     ├── Example_RuntimeCheck.au3
     └── includes/                 ; Support files of the examples
@@ -260,7 +261,8 @@ WebView2-UDF/
         ├── TwoInstances_Proof.au3          ; Its checks behind the /proof switch
         ├── TwoInstances_Picture.au3        ; Its picture: both controls, joined side by side
         ├── ScriptQueue_Proof.au3           ; Its checks behind the /proof switch
-        └── ScriptQueue_Soak.au3            ; Its checks behind the /soak switch
+        ├── ScriptQueue_Soak.au3            ; Its checks behind the /soak switch
+        └── WebMessage_Proof.au3            ; The frames page of the web message example, and what arrived
 ```
 
 ## Quick Start
@@ -397,7 +399,7 @@ that is neither is not checked by every function: pass a pointer.
 | `_WebView2_Stop()` | Stop the current navigation |
 | `_WebView2_OpenDevTools()` | Open Chrome DevTools |
 | `_WebView2_PostMessage()` | Send a message to JavaScript (`window.chrome.webview.postMessage`) |
-| `_WebView2_SetMessageCallback()` | Set AutoIt callback for web messages posted from JavaScript (no helper DLL) |
+| `_WebView2_SetMessageCallback()` | Set AutoIt callback for web messages posted from JavaScript; the callback gets the message and its source (no helper DLL) |
 | `_WebView2_PollWebMessage()` | Return the next message posted from JavaScript (`window.chrome.webview.postMessage`) |
 | `_WebView2_SetNavigationCallback()` | Set callback for navigation completed events |
 | `_WebView2_SetZoomFactor()` | Set zoom level |
@@ -536,10 +538,20 @@ Local $sMessage = _WebView2_PollWebMessage($aWebView)
 If Not @error Then ConsoleWrite("Got: " & $sMessage & @CRLF)
 ```
 
+The callback gets the message and the source of the document that sent it,
+`Func _OnWebMessage($sMessage, $sSource)`. The source is the address of the top-level
+document: a page set with `_WebView2_NavigateToString()` reports `about:blank`, so a
+callback that acts on a message compares the source with the address it expects. A
+callback with one parameter still runs, and the queue holds the message alone. Only the
+top-level document reaches the callback (measured on Runtime 158): a frame that posts
+with its own `window.chrome.webview` is not delivered.
+
 A full streaming demo (telemetry JSON every 100 ms; it registers the callback and polls
 the same control on purpose, so every message arrives twice) lives in
 [Examples/Example_WebMessage.au3](Examples/Example_WebMessage.au3); the pattern is
 described in detail on the [JavaScript Communication](docs/wiki/JavaScript-Communication.md) wiki page.
+`/proof` runs it without a person: it reports the counts of both paths, the source of
+every message and what a post from a frame reaches.
 
 **Option C: Reading values from a page you do not own:** the bridge above needs the
 page to call `postMessage` itself. A third-party page never will, so inject a poller
@@ -781,6 +793,7 @@ policies on one page. `/proof <directory>` writes `report.txt` and `navigation.p
 | `_WebView2_Create()` answers error 7 | The user data folder is a file or lies below one. Use a folder the user can write to |
 | `_WebView2_Create()` answers error 3 or 4 with `@extended = 2` | Each step waited 60 seconds; a machine under full load needs up to 21 seconds for one (measured), so close what keeps the processor busy. A refused creation answers its HRESULT at once, with and without the helper DLL |
 | JavaScript messages not received | Use the WebMessage bridge and register the callback before navigating, or drain the queue with `_WebView2_PollWebMessage()` — not both, each message would arrive twice (see [Examples/Example_WebMessage.au3](Examples/Example_WebMessage.au3)) |
+| A `postMessage()` from a frame does not arrive | Only the top-level document reaches the callback (measured on Runtime 158). A frame of the page's own origin can post through `parent.chrome.webview`, and the message then names the page as its source; a frame of another origin cannot reach that object. Let the page pass the message up |
 | Modern website doesn't render | Verify Runtime is installed and up-to-date |
 | `_WebView2_ExecuteScript()` ends with error 4 | No result arrived: the timeout ran out (`@extended` = 0) or the completion reported a failure (`@extended` = the HRESULT). A script that ran out of time keeps running in the page; its late answer goes into its own request and is dropped. `@extended` = 0x80010001: the call came from inside a callback of the UDF, where no answer can arrive - start an asynchronous call instead |
 | `@error = 5` from `_WebView2_SetElementValue()` | The element refused the value. `@extended`: 4 disabled, 5 file input, 6 checkbox or radio (click it instead), 7 no such option, 8 the browser changed the value (a line break in a single-line input, text in a number field) |

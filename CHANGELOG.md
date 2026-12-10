@@ -226,6 +226,17 @@ All notable changes to the WebView2 UDF are documented here.
   reads from the handler of the helper DLL (38 checks), moved out of
   `CreationSelfTest.au3` without a change. `CreationSelfTest.au3` keeps the guards of a
   creation and asks eight times which file the two searches load (43 checks).
+- `Include/WebView2_WebMessage.au3`: the `WebMessageReceived` event of the UDF — the
+  queue and the callback of each instance, and the source of a message — in a file of
+  its own. `WebView2_Events.au3` keeps the navigation event.
+- `tests/au3/WebMessageSelfTest.au3`: self-test without a browser (27 checks) of a
+  callback with two parameters, by name and by reference, the order of the two
+  arguments, a callback with one parameter, event arguments without a source, a
+  callback of three parameters, and that every message is queued as before.
+- `Example_WebMessage.au3 /proof`: the example runs without a person and reports how
+  many messages the callback and the poll delivered, whether every message names the
+  source of the page, and what a post from a frame reaches (four checks on Runtime 158,
+  x64 and x86). The frames page is `Examples/includes/WebMessage_Proof.au3`.
 
 ### Changed
 
@@ -252,6 +263,15 @@ All notable changes to the WebView2 UDF are documented here.
   and x86: a DLL that only a relative path from the working directory reached was
   loaded. The console says now when a path that was given is not there, and the line
   `not found` names the places the UDF looked in.
+- The callback of `_WebView2_SetMessageCallback()` gets a second argument, the source
+  of the message: `Func _OnWebMessage($sMessage, $sSource)`. The source is the address
+  of the top-level document that raised the event; a page set with
+  `_WebView2_NavigateToString()` reports `about:blank`. It names the document the
+  control shows, not the script that ran. A callback with one parameter runs as before,
+  and `_WebView2_PollWebMessage()` returns the message alone, as before. Measured on
+  Runtime 158: a frame that posts with its own `window.chrome.webview` does not reach
+  the callback; a frame of the page's own origin can post through
+  `parent.chrome.webview`, and its message names the page as its source.
 
 ### Fixed
 
