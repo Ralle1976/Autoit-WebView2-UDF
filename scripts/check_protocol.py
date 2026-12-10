@@ -3,6 +3,8 @@
 
 WebView2.h from the SDK package in bin/webview2.nupkg is the reference. The check fails on:
 - vtable indices in the UDF or the helper DLL source that differ from the header
+- a vtable in the UDF that is created at a size the check cannot read, or read at anything
+  but a literal element (the index of a method is spelled out in the code)
 - window message IDs that differ between WebView2Helper.c and the UDF
 - DllCall signatures that differ from the exported helper functions
 - by-value struct arguments marshalled as a pointer (valid on x64, corrupts the stack on x86)
@@ -34,6 +36,11 @@ UDF_FUNC_RX = re.compile(r"^\s*Func\s+\w+\(", re.M)
 UDF_SLOTS_RX = re.compile(r'(\$\w+)\s*=\s*DllStructCreate\("ptr\[(\d+)\]"')
 UDF_ACCESS_RX = re.compile(r"DllStructGetData\(\s*(\$\w+)\s*,\s*1\s*,\s*(\d+)\s*\)")
 UDF_CLAIM_RX = re.compile(r"(\w+) is at index (\d+)")
+# A vtable is a struct created with a layout that starts with ptr[, named anywhere in the UDF or created in place
+UDF_TABLE_CREATE_RX = re.compile(r"DllStructCreate\(\s*(?=[\"']ptr\[)", re.I)
+UDF_TABLE_NAME_RX = re.compile(r"(\$\w+)\s*=\s*DllStructCreate\(\s*[\"']ptr\[", re.I)
+UDF_TABLE_SLOTS_RX = re.compile(r"^[\"']ptr\[\d+\][\"']$")
+UDF_STRUCT_READ_RX = re.compile(r"DllStructGetData\(", re.I)
 C_ACCESS_RX = re.compile(r"\)\[(\d+)\]\)\(")
 C_COMMENT_RX = re.compile(r"/\*.*?\*/", re.S)
 C_LINE_COMMENT_RX = re.compile(r"//[^\n]*")
@@ -68,6 +75,29 @@ def between_parens(text: str, open_index: int) -> str:
             if depth == 0:
                 return text[open_index + 1:position]
     raise ValueError(f"unbalanced parentheses at offset {open_index}")
+
+
+def code_only(text: str) -> str:
+    """The statements of an AutoIt file: comments dropped and continuation lines joined, the line count kept."""
+    lines = []
+    for line in text.split("\n"):
+        code, quote = "", ""
+        for char in line:
+            if quote:
+                if char == quote:
+                    quote = ""
+            elif char in "\"'":
+                quote = char
+            elif char == ";":
+                break
+            code += char
+        lines.append(code)
+    return re.sub(r"(?<=\s)_\s*\n", "\n", "\n".join(lines))
+
+
+def struct_call_args(code: str, call) -> list[str]:
+    """The arguments of the struct call (DllStructCreate or DllStructGetData) that starts at call.start()."""
+    return [arg.strip() for arg in split_top_level(between_parens(code, code.index("(", call.start())))]
 
 
 def check_udf_vtables(interfaces: dict, sdk_structs: set[str], findings: list[str]) -> int:
@@ -109,6 +139,29 @@ def check_udf_vtables(interfaces: dict, sdk_structs: set[str], findings: list[st
                             "push the members individually on x86 (branch on @AutoItX64)"
                         )
     return checked
+
+
+def check_udf_computed_vtables(udf_texts: list[str], findings: list[str]) -> None:
+    """A vtable in the UDF that is created at a size the check cannot read, or read at anything but a literal element."""
+    codes = [code_only(text) for text in udf_texts]
+    # A name that stands for a vtable anywhere stands for one everywhere: AutoIt ignores the case of a name
+    tables = {name.lower() for code in codes for name in UDF_TABLE_NAME_RX.findall(code)}
+    for path, code in zip(UDF_FILES, codes):
+        for create in UDF_TABLE_CREATE_RX.finditer(code):
+            layout = struct_call_args(code, create)[0]
+            if not UDF_TABLE_SLOTS_RX.match(layout):
+                findings.append(
+                    f"{rel(path)}:{line_of(code, create.start())}: vtable created as {layout}: write the number of slots"
+                )
+        for read in UDF_STRUCT_READ_RX.finditer(code):
+            args = struct_call_args(code, read)
+            if not (UDF_TABLE_CREATE_RX.match(args[0]) or args[0].lower() in tables):
+                continue
+            if not (len(args) == 3 and args[1] == "1" and args[2].isdigit()):
+                findings.append(
+                    f"{rel(path)}:{line_of(code, read.start())}: vtable read as DllStructGetData({', '.join(args)}): "
+                    "read the element as the third argument, spelled out, and name the method in a comment above"
+                )
 
 
 def check_helper_vtables(interfaces: dict, c_text: str, findings: list[str]) -> int:
@@ -278,6 +331,7 @@ def main() -> int:
     udf_texts = [read(path) for path in UDF_FILES]
 
     udf_sites = check_udf_vtables(interfaces, sdk_structs, findings)
+    check_udf_computed_vtables(udf_texts, findings)
     helper_sites = check_helper_vtables(interfaces, c_text, findings)
     message_ids, message_values = check_message_ids(c_text, udf_texts, findings)
     dll_calls, def_names = check_dll_calls(c_text, udf_texts, findings)
