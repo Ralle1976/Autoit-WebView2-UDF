@@ -215,17 +215,23 @@ All notable changes to the WebView2 UDF are documented here.
   (11 checks, x64 and x86; `/nohelper`, and `/variant N` for one of the four kinds of
   message). The second process is `Examples/includes/CreationMessage_Forger.au3`.
 - `scripts/check_udf_rules.py`: static rule that no code in `Include/` reads `wParam` or
-  `lParam` of a window message; `scripts/run_checks.py` runs it.
-- `tests/au3/CreationSelfTest.au3` grew from 42 to 73 checks: the waits that ask the
-  handler of their creation, a late answer of an earlier creation, and a helper DLL
-  without the export.
+  `lParam` of a window message; `scripts/run_checks.py` runs it, and so does the
+  `Public Hygiene Gate` workflow of GitHub Actions (`.github/workflows/hygiene.yml`).
 - `scripts/check_udf_rules.py` has a second rule: no function of the UDF that opens a DLL
   names the system folder or the profile of the user (`@SystemDir`, `@WindowsDir`,
   `@LocalAppDataDir`). Before the change below the rule counts seven lines.
-- `tests/au3/HelperProtocolSelfTest.au3`: the three tests of what the wait of a creation
-  reads from the handler of the helper DLL (38 checks), moved out of
-  `CreationSelfTest.au3` without a change. `CreationSelfTest.au3` keeps the guards of a
-  creation and asks eight times which file the two searches load (43 checks).
+- `scripts/check_protocol.py` refuses a vtable access at a computed place: a vtable
+  in `Include/` that is created as `"ptr[" & $n & "]"` or read as
+  `DllStructGetData($tMethods, 1, $i)` is a finding. Before, the check knew digits
+  only. Ten mutants prove the rule: eight are refused, a comment and a struct that is
+  no vtable pass.
+- `tests/au3/HelperProtocolSelfTest.au3` (new, 38 checks): what the wait of a creation
+  reads from the handler of the helper DLL — the result whatever a message says, an
+  answer of another handler that is not taken for the one in use, and what is put away
+  before the runtime is asked for a controller. These tests moved out of
+  `CreationSelfTest.au3`, which had grown from 42 to 73 checks with them. It now runs
+  43: the guards of a creation, a window message that is no answer, a helper DLL without
+  the export, and eight times which file the two searches load.
 - `Include/WebView2_WebMessage.au3`: the `WebMessageReceived` event of the UDF — the
   queue and the callback of each instance, and the source of a message — in a file of
   its own. `WebView2_Events.au3` keeps the navigation event.
@@ -303,12 +309,13 @@ All notable changes to the WebView2 UDF are documented here.
   (a timeout keeps `@extended = 0`).
 - A waiting script call from inside a callback of the UDF could only run into its
   timeout, because its answer arrives after the callback has returned: the call ended
-  with `@error = 4` and `@extended = 0` (measured: 1000 to 1010 ms for a limit of
-  1000 ms, in every callback of the UDF). It is refused
-  at once now: `@error = 4`, `@extended = 0x80010001` (`RPC_E_CALL_REJECTED`), one
-  console line per process. The same holds for the page interaction functions of
-  `WebView2_Dom.au3`. A callback takes what it needs from its arguments, or it starts an
-  asynchronous call - `_WebView2_ExecuteScriptAsync()` is not refused.
+  with `@error = 4` and `@extended = 0` (measured: 1002 to 1007 ms for a limit of
+  1000 ms, in the script callback and in the message callback). Every callback of the
+  UDF that calls user code refuses it at once now: `@error = 4`, `@extended = 0x80010001`
+  (`RPC_E_CALL_REJECTED`), one console line per process. The same holds for the page
+  interaction functions of `WebView2_Dom.au3`. A callback takes what it needs from its
+  arguments, or it starts an asynchronous call - `_WebView2_ExecuteScriptAsync()` is not
+  refused.
 - `_WebView2_ExecuteScriptAsync()` never called its `$fCallback` and documented the
   parameter as unused. The callback is called with the answer now
   (`YourFunc($sResult, $bSuccess)`), on the UI thread inside the completion handler.
