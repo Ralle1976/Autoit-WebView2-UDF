@@ -57,7 +57,7 @@ ALLOWED_ENV_NAMES = {
 }
 
 FORBIDDEN_FILENAMES = {
-    "agents.md",
+    "agents" + ".md",
     "claude.local.md",
     ".clauderc",
     ".cursorrules",
