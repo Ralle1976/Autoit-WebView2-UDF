@@ -23,7 +23,7 @@ AutoIt3_x64.exe Examples\Example_LiveSmoke.au3 C:\my-smoke-output
 
 Rendered proof from an actual run (Runtime 158.0.4370.61, x64, helper DLL on):
 
-![Live smoke proof](../assets/livesmoke-proof.png)
+![Live smoke proof](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/docs/wiki/assets/livesmoke-proof.png)
 
 The page lists the twelve checks that ran before the capture; the console output and
 `report.txt` list all 16, among them the four checks of the capture itself (PNG, JPEG
@@ -246,7 +246,7 @@ when the element refuses (disabled, a file input, a value the browser does not t
 given). See the [API Reference](API-Reference.md#page-interaction-webview2_domau3).
 
 A complete runnable demo with its own proof is
-[Examples/Example_PageInteraction.au3](../../Examples/Example_PageInteraction.au3):
+[Examples/Example_PageInteraction.au3](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/Examples/Example_PageInteraction.au3):
 
 ```bash
 AutoIt3_x64.exe Examples\Example_PageInteraction.au3 /proof C:\my-page-output
@@ -294,7 +294,7 @@ It writes `report.txt` and `scriptdialogs.png` and runs 51 live checks — dismi
 per-dialog decision, a hostile message, a dialog during a wait. `Exit 0` only when every
 check passed.
 
-![Script dialogs proof](../assets/scriptdialogs-proof.png)
+![Script dialogs proof](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/docs/wiki/assets/scriptdialogs-proof.png)
 
 It is taken before the two checks of the capture itself, so it counts 49 of the 51.
 
@@ -475,7 +475,7 @@ its callback receives the kind, message, address and default text of a dialog �
 instance that showed it.
 
 A runnable round with both controls — navigate, post a message from each, open a dialog
-from each, navigate again — is [Examples/Example_TwoInstances.au3](../../Examples/Example_TwoInstances.au3).
+from each, navigate again — is [Examples/Example_TwoInstances.au3](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/Examples/Example_TwoInstances.au3).
 It loads one page into each control and counts what the host received:
 
 ```bash
@@ -486,7 +486,7 @@ It writes `report.txt` and `twoinstances.png` and runs 82 live checks on the x86
 x64 interpreter; `/nohelper` repeats the round without `WebView2Helper.dll` and adds one
 check (83). `Exit 0` only when every check passed.
 
-![Two instances proof](../assets/twoinstances-proof.png)
+![Two instances proof](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/docs/wiki/assets/twoinstances-proof.png)
 
 It is taken before the two checks of the capture itself, so it counts 80 of the 82.
 

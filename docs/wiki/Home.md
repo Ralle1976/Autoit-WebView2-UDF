@@ -225,4 +225,4 @@ _WebView2_Close($aWebView)
 
 ## License
 
-MIT License - See [LICENSE](https://github.com/Ralle1976/Autoit-WebView2-UDF/blob/main/LICENSE) for details.
+MIT License - See [LICENSE](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/LICENSE) for details.

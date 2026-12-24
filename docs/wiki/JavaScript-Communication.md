@@ -79,7 +79,7 @@ _WebView2_ExecuteScript($aWebView, 'setText(' & _WebView2_JsonQuote($sUserInput)
 A hand-made escape made of a few `StringReplace` calls misses the NUL character, the
 other control characters and the two line separators that end a JavaScript string
 literal — each of them breaks the script or lets text become code (see
-[SECURITY.md](../../SECURITY.md)).
+[SECURITY.md](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/SECURITY.md)).
 
 ### Reading a Text Result
 
@@ -247,13 +247,13 @@ that does not exist is reported as `null` instead of failing the whole tick.
 - The injection only affects documents created **after** the call — inject before navigating.
 - A page that runs in a sandbox or under a restrictive Content-Security-Policy can
   limit what the injected script is allowed to do.
-- Values read from a page are **untrusted** input — see [SECURITY.md](../../SECURITY.md).
+- Values read from a page are **untrusted** input — see [SECURITY.md](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/SECURITY.md).
 - `_WebView2_ExecuteScript()` still needs the page to cooperate; use the poller
   when it does not. To read single elements when you need them, use the page
   interaction functions (next section): they need no cooperation either.
 
 A runnable demo is in
-[Examples/Example_ScriptInjection.au3](https://github.com/Ralle1976/Autoit-WebView2-UDF/blob/main/Examples/Example_ScriptInjection.au3).
+[Examples/Example_ScriptInjection.au3](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/Examples/Example_ScriptInjection.au3).
 
 ### On Demand: Page Elements
 
@@ -278,7 +278,7 @@ Local $bTicked = (_WebView2_GetElementProperty($aWebView, "#newsletter", "checke
 when a user types, so form frameworks take notice. A missing element ends with `@error = 4`,
 one that refuses the value with `@error = 5`. The codes are listed in the
 [API Reference](API-Reference.md#page-interaction-webview2_domau3); a runnable demo is
-[Examples/Example_PageInteraction.au3](../../Examples/Example_PageInteraction.au3).
+[Examples/Example_PageInteraction.au3](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/Examples/Example_PageInteraction.au3).
 
 ### Alternative: ExecuteScript Polling (Request/Response)
 
@@ -350,7 +350,7 @@ EndFunc
 This works, but costs one `ExecuteScript` round-trip per poll and can miss
 rapid messages between polls — prefer the WebMessage bridge for streaming
 values. A complete streaming demo lives in
-[Examples/Example_WebMessage.au3](../../Examples/Example_WebMessage.au3).
+[Examples/Example_WebMessage.au3](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/Examples/Example_WebMessage.au3).
 
 ---
 
@@ -591,5 +591,5 @@ policy and the per-dialog callback.
 
 - [API Reference](API-Reference.md) - Function documentation
 - [Examples](Examples.md) - More code examples
-- [Example_WebMessage.au3](../../Examples/Example_WebMessage.au3) - Working JavaScript → AutoIt streaming demo
+- [Example_WebMessage.au3](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/Examples/Example_WebMessage.au3) - Working JavaScript → AutoIt streaming demo
 - [SQLiteManager](SQLiteManager.md) - Real-world example

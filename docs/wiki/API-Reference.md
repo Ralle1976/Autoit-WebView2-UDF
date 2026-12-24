@@ -725,7 +725,7 @@ EndFunc
   `_WebView2_NavigateToString()` reports `about:blank`
 - The source names the document the control shows, not the script that ran. A callback
   that acts on a message compares the source with the address it expects and validates
-  the message, which is untrusted — see [SECURITY.md](../../SECURITY.md)
+  the message, which is untrusted — see [SECURITY.md](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/SECURITY.md)
 - A callback with one parameter, from before the source existed, still runs
 - Only the top-level document reaches the callback (measured on Runtime 158): a frame
   that posts with its own `window.chrome.webview` is not delivered. A frame of the
@@ -775,7 +775,7 @@ objects arrive as their JSON text). Sets @error:
   (`_WebView2_SetMessageCallback`)
 - Register a callback (`_WebView2_SetMessageCallback`) OR poll — doing both
   receives each message twice
-- See [Examples/Example_WebMessage.au3](../../Examples/Example_WebMessage.au3)
+- See [Examples/Example_WebMessage.au3](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/Examples/Example_WebMessage.au3)
   for a working streaming demo
 
 ---
@@ -1102,7 +1102,7 @@ Local $sId = _WebView2_InjectValuePoller($aWebView, $aPaths, 100)
 - Receive it with `_WebView2_SetMessageCallback` or `_WebView2_PollWebMessage`
 - Only the top-level document reports, so a page with frames does not send duplicates
 - A path must consist of identifier and array-index parts only; anything else is rejected
-- Values from the page are **untrusted** input - see [SECURITY.md](../../SECURITY.md)
+- Values from the page are **untrusted** input - see [SECURITY.md](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/SECURITY.md)
 
 **Example:**
 ```autoit
@@ -1144,7 +1144,7 @@ Local $sEscaped = _WebView2_JsonEscape($sText)
 **Return Value:** Escaped text: backslash, double quote, control characters (NUL as `\u0000`)
 and the JavaScript line separators U+2028/U+2029
 
-**Security:** Never interpolate raw text into scripts - see [SECURITY.md](../../SECURITY.md).
+**Security:** Never interpolate raw text into scripts - see [SECURITY.md](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/SECURITY.md).
 
 ---
 
@@ -1243,8 +1243,8 @@ the top-level document is searched - no child frames, no shadow DOM. Use one Web
 time: a second call while one waits is not supported. And none of them waits inside a
 callback of the UDF: there it answers @error = 4 with @extended = 0x80010001 at once.
 
-Everything read from a page is **untrusted** input - see [SECURITY.md](../../SECURITY.md).
-A runnable demo is [Examples/Example_PageInteraction.au3](../../Examples/Example_PageInteraction.au3).
+Everything read from a page is **untrusted** input - see [SECURITY.md](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/SECURITY.md).
+A runnable demo is [Examples/Example_PageInteraction.au3](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/Examples/Example_PageInteraction.au3).
 
 ### _WebView2_WaitForElement
 
@@ -1519,7 +1519,7 @@ _WebView2_SetElementValue($aWebView, $sSelector, $sValue)
 - Quotes, backslashes and line breaks in the value need no escaping
 - To tick a checkbox or choose a radio button, click it with `_WebView2_ClickElement`
 - After a navigation, confirm the page before filling in secrets: a redirect can lead to
-  another site that uses the same selector (see [SECURITY.md](../../SECURITY.md))
+  another site that uses the same selector (see [SECURITY.md](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/SECURITY.md))
 
 **Example:**
 ```autoit
@@ -1639,7 +1639,7 @@ ConsoleWrite(_WebView2_GetElementText($aWebView, "#confirm-out") & @CRLF)   ; tr
 ```
 
 A runnable demo with all three policies is
-[Examples/Example_ScriptDialogs.au3](../../Examples/Example_ScriptDialogs.au3); `/proof`
+[Examples/Example_ScriptDialogs.au3](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/Examples/Example_ScriptDialogs.au3); `/proof`
 writes a report and a screenshot.
 
 ---
@@ -1691,7 +1691,7 @@ _WebView2_SetNewWindowPolicy($aWebView, "_OnNewWindow")
 ```
 
 A runnable demo with the policies is
-[Examples/Example_NewWindow.au3](../../Examples/Example_NewWindow.au3); `/proof`
+[Examples/Example_NewWindow.au3](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/Examples/Example_NewWindow.au3); `/proof`
 writes a report and a screenshot.
 
 ---
@@ -1794,7 +1794,7 @@ Only the frame called `help` may navigate, and only inside `https://example.com/
 other frame stays as it is.
 
 A runnable demo with the policies is
-[Examples/Example_FrameNavigation.au3](../../Examples/Example_FrameNavigation.au3); `/proof <directory>`
+[Examples/Example_FrameNavigation.au3](https://raw.githubusercontent.com/Ralle1976/Autoit-WebView2-UDF/main/Examples/Example_FrameNavigation.au3); `/proof <directory>`
 writes a report and a screenshot (27 checks, on x86 and x64), and `/soak` creates and
 removes 300 frames and runs 50 cycles of creating and closing a control.
 
